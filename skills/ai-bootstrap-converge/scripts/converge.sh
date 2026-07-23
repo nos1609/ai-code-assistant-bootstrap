@@ -83,12 +83,12 @@ while [ "$#" -gt 0 ]; do
 done
 
 [ -d "$target" ] || die "target path does not exist: $target"
-target=$(cd "$target" && pwd)
+target=$(cd "$target" && pwd -P)
 
 resolve_template() {
   [ -n "$template" ] || die "template is required; pass --template or set AI_BOOTSTRAP_TEMPLATE"
   if [ -d "$template" ]; then
-    (cd "$template" && pwd)
+    (cd "$template" && pwd -P)
     return
   fi
   command -v git >/dev/null 2>&1 || die "template is not a directory and git is unavailable"
@@ -107,6 +107,59 @@ resolve_template() {
 }
 
 template_root=$(resolve_template)
+
+path_present() {
+  [ -e "$1" ] || [ -L "$1" ]
+}
+
+canonical_existing_path() {
+  _canonical_input=$1
+  if [ -d "$_canonical_input" ]; then
+    (cd "$_canonical_input" 2>/dev/null && pwd -P)
+    return
+  fi
+  _canonical_parent=$(cd "$(dirname "$_canonical_input")" 2>/dev/null && pwd -P) || return 1
+  printf '%s/%s\n' "$_canonical_parent" "$(basename "$_canonical_input")"
+}
+
+template_path_is_safe() {
+  _template_path=$1
+  path_present "$_template_path" || return 1
+  [ ! -L "$_template_path" ] || return 1
+  _template_canonical=$(canonical_existing_path "$_template_path") || return 1
+  case "$_template_canonical" in
+    "$template_root"|"$template_root"/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+template_file_is_safe() {
+  [ -f "$1" ] && [ ! -L "$1" ] && template_path_is_safe "$1"
+}
+
+template_directory_is_safe() {
+  _template_directory=$1
+  [ -d "$_template_directory" ] && [ ! -L "$_template_directory" ] || return 1
+  template_path_is_safe "$_template_directory" || return 1
+  [ -z "$(find "$_template_directory" -type l -print 2>/dev/null)" ]
+}
+
+validate_template_sources() {
+  for _template_rel in AGENTS.md README_snippet.md .gitignore local/ai/bootstrap.ready; do
+    _template_path=$template_root/$_template_rel
+    if path_present "$_template_path" && ! template_file_is_safe "$_template_path"; then
+      die "template source is not a regular non-symlink file inside the canonical template root: $_template_rel"
+    fi
+  done
+  for _template_rel in local/ai local/ai/agents local/ai/scripts skills/ai-bootstrap-converge; do
+    _template_path=$template_root/$_template_rel
+    if path_present "$_template_path" && ! template_directory_is_safe "$_template_path"; then
+      die "template source is not a non-symlink directory inside the canonical template root: $_template_rel"
+    fi
+  done
+}
+
+validate_template_sources
 operations_file=$(mktemp "${TMPDIR:-/tmp}/ai-bootstrap-ops.XXXXXX")
 
 emit() {
@@ -127,9 +180,54 @@ same_file() {
   fi
 }
 
+target_path_is_safe() {
+  _target_path=$1
+  case "$_target_path" in
+    "$target"/*) ;;
+    *) return 1 ;;
+  esac
+  _target_relative=${_target_path#"$target"/}
+  _target_current=$target
+  _target_old_ifs=$IFS
+  IFS=/
+  for _target_component in $_target_relative; do
+    case "$_target_component" in
+      ""|.) continue ;;
+      ..)
+        IFS=$_target_old_ifs
+        return 1
+        ;;
+    esac
+    _target_next=$_target_current/$_target_component
+    [ ! -L "$_target_next" ] || {
+      IFS=$_target_old_ifs
+      return 1
+    }
+    if [ -e "$_target_next" ] && [ "$_target_next" != "$_target_path" ] && [ ! -d "$_target_next" ]; then
+      IFS=$_target_old_ifs
+      return 1
+    fi
+    _target_current=$_target_next
+  done
+  IFS=$_target_old_ifs
+  return 0
+}
+
+allow_target_mutation() {
+  _mutation_path=$1
+  _mutation_type=$2
+  _mutation_rel=$3
+  if target_path_is_safe "$_mutation_path"; then
+    return 0
+  fi
+  emit "BLOCKED" "$_mutation_type" "$_mutation_rel" "false" "Target mutation blocked: destination or ancestor is a symlink or escapes the canonical target root."
+  return 1
+}
+
 copy_exact() {
   src=$1
   dst=$2
+  target_path_is_safe "$dst" || return 1
   mkdir -p "$(dirname "$dst")"
   cp "$src" "$dst"
 }
@@ -139,6 +237,7 @@ ensure_managed_file() {
   src=$template_root/$rel
   dst=$target/$rel
   [ -f "$src" ] || return 0
+  allow_target_mutation "$dst" "EnsureManagedFile" "$rel" || return 0
   if [ ! -f "$dst" ]; then
     emit "MISSING" "EnsureManagedFile" "$rel" "true" "Create from template."
     if [ "$mode" = "Apply" ]; then
@@ -175,6 +274,7 @@ ensure_agents_instructions() {
   src=$template_root/$rel
   dst=$target/$rel
   [ -f "$src" ] || return 0
+  allow_target_mutation "$dst" "EnsureAgentsInstructions" "$rel" || return 0
   if [ ! -f "$dst" ]; then
     emit "MISSING" "EnsureAgentsInstructions" "$rel" "true" "Create from template."
     if [ "$mode" = "Apply" ]; then
@@ -224,6 +324,7 @@ ensure_if_missing() {
   src=$template_root/$rel
   dst=$target/$rel
   [ -f "$src" ] || return 0
+  allow_target_mutation "$dst" "EnsureIfMissing" "$rel" || return 0
   if [ -f "$dst" ]; then
     emit "OK" "EnsureIfMissing" "$rel" "false" "Existing project/local file preserved."
   else
@@ -265,6 +366,7 @@ ensure_readme_snippet() {
   snippet_file=$2
   [ -s "$snippet_file" ] || return 0
   path=$target/$rel
+  allow_target_mutation "$path" "EnsureSnippetPresent" "$rel" || return 0
   if [ ! -f "$path" ]; then
     emit "MISSING" "EnsureSnippetPresent" "$rel" "true" "Create README containing required hidden snippet."
     if [ "$mode" = "Apply" ]; then
@@ -326,6 +428,7 @@ ensure_exclude_lines() {
     return
   }
   exclude=$target/.git/info/exclude
+  allow_target_mutation "$exclude" "EnsureExcludeLines" ".git/info/exclude" || return
   mkdir -p "$(dirname "$exclude")"
   [ -f "$exclude" ] || : > "$exclude"
   exclude_lines | while IFS= read -r line; do
@@ -344,11 +447,12 @@ ensure_exclude_lines() {
 
 link_ok() {
   path=$1
+  expected=$2
   agent=$target/AGENTS.md
-  [ -e "$path" ] || return 1
+  [ -e "$path" ] || [ -L "$path" ] || return 1
   if [ -L "$path" ]; then
     link_target=$(readlink "$path")
-    [ "$link_target" = "AGENTS.md" ] || [ "$link_target" = "../AGENTS.md" ] || case "$link_target" in */AGENTS.md) true ;; *) false ;; esac
+    [ "$link_target" = "$expected" ]
   elif [ -f "$path" ] && [ -f "$agent" ]; then
     same_file "$path" "$agent"
   else
@@ -361,18 +465,20 @@ ensure_instruction_link() {
   rel_target=$2
   path=$target/$rel
   agent=$target/AGENTS.md
-  if link_ok "$path"; then
+  if link_ok "$path" "$rel_target"; then
     emit "OK" "EnsureInstructionLink" "$rel" "false" "Points to or matches AGENTS.md."
-  elif [ -e "$path" ]; then
+  elif [ -e "$path" ] || [ -L "$path" ]; then
     emit "CONFLICT" "EnsureInstructionLink" "$rel" "false" "Existing instruction file differs; preserve and merge before replacing."
   else
     emit "MISSING" "EnsureInstructionLink" "$rel" "true" "Create symlink or hardlink to AGENTS.md."
     if [ "$mode" = "Apply" ]; then
-      mkdir -p "$(dirname "$path")"
-      if ! ln -s "$rel_target" "$path" 2>/dev/null; then
-        rm -f "$path" 2>/dev/null || true
-        if ! ln "$agent" "$path" 2>/dev/null; then
-          emit "BLOCKED" "EnsureInstructionLink" "$rel" "false" "Could not create symlink or hardlink to AGENTS.md."
+      if allow_target_mutation "$path" "EnsureInstructionLink" "$rel"; then
+        mkdir -p "$(dirname "$path")"
+        if ! ln -s "$rel_target" "$path" 2>/dev/null; then
+          rm -f "$path" 2>/dev/null || true
+          if ! ln "$agent" "$path" 2>/dev/null; then
+            emit "BLOCKED" "EnsureInstructionLink" "$rel" "false" "Could not create symlink or hardlink to AGENTS.md."
+          fi
         fi
       fi
     fi
@@ -385,7 +491,7 @@ symlink_ok() {
   expected=$2
   [ -L "$path" ] || return 1
   link_target=$(readlink "$path")
-  [ "$link_target" = "$expected" ] || case "$link_target" in */skills/ai-bootstrap-converge) true ;; *) false ;; esac
+  [ "$link_target" = "$expected" ]
 }
 
 ensure_skill_discovery_link() {
@@ -394,14 +500,16 @@ ensure_skill_discovery_link() {
   path=$target/$rel
   if symlink_ok "$path" "$rel_target"; then
     emit "OK" "EnsureSkillDiscoveryLink" "$rel" "false" "Symlink points to canonical skills/ai-bootstrap-converge."
-  elif [ -e "$path" ]; then
+  elif [ -e "$path" ] || [ -L "$path" ]; then
     emit "CONFLICT" "EnsureSkillDiscoveryLink" "$rel" "false" "Path exists but is not the required symlink; do not duplicate skill files here."
   else
     emit "MISSING" "EnsureSkillDiscoveryLink" "$rel" "true" "Create symlink to ../../skills/ai-bootstrap-converge."
     if [ "$mode" = "Apply" ]; then
-      mkdir -p "$(dirname "$path")"
-      if ! ln -s "$rel_target" "$path" 2>/dev/null; then
-        emit "BLOCKED" "EnsureSkillDiscoveryLink" "$rel" "false" "Could not create directory symlink."
+      if allow_target_mutation "$path" "EnsureSkillDiscoveryLink" "$rel"; then
+        mkdir -p "$(dirname "$path")"
+        if ! ln -s "$rel_target" "$path" 2>/dev/null; then
+          emit "BLOCKED" "EnsureSkillDiscoveryLink" "$rel" "false" "Could not create directory symlink."
+        fi
       fi
     fi
   fi
