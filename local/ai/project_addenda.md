@@ -18,35 +18,38 @@
   | --- | --- | --- | --- | --- |
   | `<OS / shell>` | `<что делаем>` | `<bash/pwsh/git/...>` | `<когда разрешено запускать gemini/qwen/codex/copilot/claude>` | `<что требует согласования, где писать>` |
 
-- **RU:** Ассистент сам определяет активную среду (PowerShell, Bash, WSL и т.д.) и описывает переключения в ответах. Скрипты `local/ai/scripts/init.sh` / `.ps1` повторно не запускаем, если симлинки целы.
+- **RU:** Ассистент сам определяет активную среду (PowerShell, Bash, WSL и т.д.) и описывает переключения в ответах. Повторно запускайте `local/ai/scripts/init.sh` / `.ps1` только при устаревшем readiness или обнаруженном дрейфе.
 
-  **EN:** The assistant detects the active environment automatically (PowerShell, Bash, WSL, etc.) and documents switches in the reply. Do not rerun `local/ai/scripts/init.*` if symlinks remain intact.
-- **RU:** Симлинки `.github/copilot-instructions.md`, `.claude/CLAUDE.md`, `.gemini/GEMINI.md`, `.qwen/QWEN.md`, `CLAUDE.md`, `GEMINI.md`, `QWEN.md` всегда относительные; README RU/EN синхронизируем при изменениях.
-  **EN:** Keep `.github/copilot-instructions.md`, `.claude/CLAUDE.md`, `.gemini/GEMINI.md`, `.qwen/QWEN.md`, `CLAUDE.md`, `GEMINI.md`, `QWEN.md` as relative symlinks; keep RU/EN READMEs in sync.
-- **RU:** Укажите разрешённые зоны записи (`<repo root>`, `tmp/ai/`, `build/`) и запретите системные каталоги (`~/.<tool>`, `/etc`, `%APPDATA%`) без разрешения. Скрипты инициализации создают `tmp/ai/`, если его нет.
-  **EN:** Define allowed write locations (`<repo root>`, `tmp/ai/`, `build/`) and forbid system paths (`~/.<tool>`, `/etc`, `%APPDATA%`) unless explicitly approved. Init scripts create `tmp/ai/` when missing.
+  **EN:** The assistant detects the active environment automatically (PowerShell, Bash, WSL, etc.) and documents switches in the reply. Rerun `local/ai/scripts/init.*` only when readiness is stale or drift is detected.
+- **RU:** Для `.github/copilot-instructions.md`, `.claude/CLAUDE.md`, `.gemini/GEMINI.md`, `.qwen/QWEN.md`, `CLAUDE.md`, `GEMINI.md`, `QWEN.md` используйте относительные симлинки или hardlink fallback; README RU/EN синхронизируйте при изменениях.
+  **EN:** Use relative symlinks or the hardlink fallback for `.github/copilot-instructions.md`, `.claude/CLAUDE.md`, `.gemini/GEMINI.md`, `.qwen/QWEN.md`, `CLAUDE.md`, `GEMINI.md`, and `QWEN.md`; keep RU/EN READMEs in sync.
+- **RU:** Укажите разрешённые зоны записи (`<repo root>`, `tmp/ai/`, `build/`) и запретите системные каталоги (`~/.<tool>`, `/etc`, `%APPDATA%`) без разрешения. Скрипты инициализации не должны использовать `tmp/ai` как рабочий каталог.
+  **EN:** Define allowed write locations (`<repo root>`, `tmp/ai/`, `build/`) and forbid system paths (`~/.<tool>`, `/etc`, `%APPDATA%`) unless explicitly approved. Init scripts must not use `tmp/ai` as a working directory.
 - **RU:** При `sandbox_mode=read-only` любые записи (журналы, сводки) требуют согласованной эскалации (`with_escalated_permissions=true` + justification).
   **EN:** When `sandbox_mode=read-only`, every write (logs, summaries) needs an approved escalation (`with_escalated_permissions=true` plus justification).
-- **RU:** Разрешённые действия без подтверждения: чтение файлов, обновление `local/ai/chat_context.md`, `local/ai/session_history.md`, `local/ai/session_summaries/`, восстановление симлинков, запуск локальных скриптов без сети.
-  **EN:** Allowed without extra approval: reading files, updating the context/history/summary files, restoring symlinks, running offline scripts within the repo.
-- **RU:** Требуют отдельного согласия: операции вне репозитория, сетевой доступ, запуск CLI ассистентов, изменение приватных конфигов, удаление файлов, правка `.git/info/exclude`, переписывание истории Git.
-  **EN:** Require approval: actions outside the repo, network access, invoking assistant CLIs, editing private configs, deleting files, changing `.git/info/exclude`, rewriting Git history.
-- **RU:** Если токены лежат в `~/.<tool>`, согласуйте временный `tmp/ai/cli_tokens/`, добавьте в `.git/info/exclude`, опишите очистку.
-  **EN:** When tokens live in `~/.<tool>`, agree on a temporary `tmp/ai/cli_tokens/`, add it to `.git/info/exclude`, and document the cleanup plan.
+- **RU:** Разрешённые действия без подтверждения: чтение файлов, обновление `local/ai/chat_context.md`, `local/ai/session_history.md`, `local/ai/session_summaries/`, восстановление ссылок, добавление обязательных строк в Git exclude и запуск локальных скриптов без сети.
+  **EN:** Allowed without extra approval: reading files, updating context/history/summary files, restoring links, adding mandatory Git exclude entries, and running offline scripts within the repository.
+- **RU:** Требуют отдельного согласия: операции вне репозитория, сетевой доступ, запуск CLI ассистентов, изменение приватных конфигов, удаление пользовательских файлов и переписывание истории Git.
+  **EN:** Require approval: actions outside the repository, network access, invoking assistant CLIs, editing private configs, deleting user-owned files, and rewriting Git history.
+- **RU:** Не копируйте токены и ключи в репозиторий. Используйте штатное защищённое хранилище инструмента или ОС; документируйте только способ аутентификации и процедуру отзыва, без путей и значений секретов.
+  **EN:** Do not copy tokens or keys into the repository. Use the tool or OS credential store; document only the authentication method and revocation procedure, without secret paths or values.
 
 ## 4. Инструменты и проверки / Tooling and Checks
 - **RU:** Перед первым запуском CLI выполняем `<tool> --help`, фиксируем наблюдения в `local/ai/session_history.md`.
 
   **EN:** Run `<tool> --help` before the first CLI invocation and log observations in `local/ai/session_history.md`.
-- **RU:** Логи (`local/ai/<assistant>/sessions.log`, `local/ai/<assistant>/requests.log`) ведём в формате JSONL, timestamp = ISO 8601 UTC (`YYYY-MM-DDTHH:MM:SSZ`), минимальные поля: `timestamp`, `request_id`, `assistant`, `summary`, `tools`, `status`.
+- **RU:** Логи `sessions.log` и `requests.log` ведём как JSONL по точной схеме из `local/ai/agents/02-logging.md`, время — ISO 8601 UTC.
 
-  **EN:** Maintain JSONL logs with ISO 8601 UTC timestamps and the fields `timestamp`, `request_id`, `assistant`, `summary`, `tools`, `status`.
+  **EN:** Keep `sessions.log` and `requests.log` as JSONL using the exact schema from `local/ai/agents/02-logging.md` and ISO 8601 UTC timestamps.
+- **RU:** Для недоступного, небезопасного или отслеживаемого Git основного журнала используем только временный резервный путь `tmp/ai/<assistant>/requests.log`.
+
+  **EN:** When the primary log is unavailable, unsafe, or tracked by Git, use only the temporary `tmp/ai/<assistant>/requests.log` fallback.
 - **RU:** После консультаций (`codex exec --json`, `gemini`, `qwen`, `copilot`, `claude`) прогоняем логи через `<consult_trim_script>`, складываем результаты в `tmp/ai/assistant_contexts/logs/<cli>/` и вложения в `tmp/ai/assistant_contexts/attachments/<cli>/`. Ссылки добавляем в ответы и `local/ai/session_history.md`.
 
   **EN:** Post-process consultations via `<consult_trim_script>`, storing outputs under `tmp/ai/assistant_contexts/logs/<cli>/` and attachments under `tmp/ai/assistant_contexts/attachments/<cli>/`; reference them in replies and `local/ai/session_history.md`.
-- **RU:** При отсутствии Python или необходимых зависимостей используем fallback: текстовый отчёт в `tmp/ai/assistant_contexts/text/<cli>/<ISO8601>.txt` и пометка в истории.
+- **RU:** При отсутствии Python или необходимых зависимостей используем fallback: текстовый отчёт в `tmp/ai/assistant_contexts/text/<cli>/<YYYYMMDDTHHMMSSZ>.txt` и пометка в истории.
 
-  **EN:** If Python or required dependencies are unavailable, fall back to plain-text reports in `tmp/ai/assistant_contexts/text/<cli>/<ISO8601>.txt` and note the limitation in the history.
+  **EN:** If Python or required dependencies are unavailable, fall back to plain-text reports in `tmp/ai/assistant_contexts/text/<cli>/<YYYYMMDDTHHMMSSZ>.txt` and note the limitation in the history.
 - **RU:** Обязательные проверки перед релизами (`{{MANDATORY_CHECKS}}`) опишите здесь: например, `./local/ai/scripts/bootstrap_check.sh`, `bash -n <script>`, `shellcheck -x <script>`, `<project linters/tests>`.
 
   **EN:** List mandatory pre-release checks (`{{MANDATORY_CHECKS}}`) such as `./local/ai/scripts/bootstrap_check.sh`, `bash -n <script>`, `shellcheck -x <script>`, `<project linters/tests>`.
@@ -72,10 +75,10 @@
   **EN:** After reading `local/ai/chat_context.md`/`local/ai/project_addenda.md`, collect open items from `local/ai/session_summaries/` (via `<collect_open_items_script>` if desired) and include them in the first reply.
 - **RU:** Новые договорённости сначала фиксируем в `local/ai/session_history.md`, затем обновляем `local/ai/chat_context.md`/`local/ai/project_addenda.md`.
   **EN:** Log new agreements in `local/ai/session_history.md` before updating `local/ai/chat_context.md`/`local/ai/project_addenda.md`.
-- **RU:** При завершении работы формируем `local/ai/session_summaries/<ISO8601>.md` со структурой: «Контекст», «Системные указания», «Ключевые файлы» (`path:line + note`), «Последние события» (команда → результат), «Проблемы и решения», «Рекомендации / Следующие шаги» (чек-лист), «Дополнительные материалы», «Открытые вопросы».
-  **EN:** When closing a session, **create** `local/ai/session_summaries/<ISO8601>.md` with the following sections: “Context”, “System directives”, “Key files” (`path:line` + note), “Recent events” (command → outcome), “Issues & fixes”, “Recommendations / Next steps” (checklist), “Additional materials”, and “Open questions.”
-- **RU:** Временные каталоги CLI (`tmp/ai/gemini_home`, `tmp/ai/qwen_home`, `tmp/ai/copilot_home`, `tmp/ai/claude_home`, `tmp/ai/cli_tokens`) описываем в ответе и очищаем после подтверждения пользователя.
-  **EN:** Document temporary CLI directories (`tmp/ai/gemini_home`, `tmp/ai/qwen_home`, `tmp/ai/copilot_home`, `tmp/ai/claude_home`, `tmp/ai/cli_tokens`) in replies and remove them once the user confirms.
+- **RU:** При завершении работы формируем `local/ai/session_summaries/<YYYYMMDDTHHMMSSZ>.md` со структурой: «Контекст», «Системные указания», «Ключевые файлы» (`path:line + note`), «Последние события» (команда → результат), «Проблемы и решения», «Рекомендации / Следующие шаги» (чек-лист), «Дополнительные материалы», «Открытые вопросы».
+  **EN:** When closing a session, **create** `local/ai/session_summaries/<YYYYMMDDTHHMMSSZ>.md` with the following sections: “Context”, “System directives”, “Key files” (`path:line` + note), “Recent events” (command → outcome), “Issues & fixes”, “Recommendations / Next steps” (checklist), “Additional materials”, and “Open questions.”
+- **RU:** Временные каталоги CLI (`tmp/ai/gemini_home`, `tmp/ai/qwen_home`, `tmp/ai/copilot_home`, `tmp/ai/claude_home`) не должны содержать скопированные учётные данные. Описывайте их в ответе и очищайте после подтверждения пользователя.
+  **EN:** Temporary CLI directories (`tmp/ai/gemini_home`, `tmp/ai/qwen_home`, `tmp/ai/copilot_home`, `tmp/ai/claude_home`) must not contain copied credentials. Document them in replies and remove them after user confirmation.
 
 ## 7. Источники и ссылки / References
 - **RU:** Перечислите внутренние документы (например, `docs/`, runbooks) и внешние руководства.
@@ -84,5 +87,5 @@
   **EN:** Review this file at least every `<cadence>` and log changes in `local/ai/session_history.md`.
 
 ## 8. Требования к README / README Requirements
-- **RU:** `README.md` и `README.en.md` содержат скрытый HTML-комментарий из [README_snippet.md](README_snippet.md) в верхней части файла; при копировании шаблона проверяйте его присутствие.
-  **EN:** `README.md` and `README.en.md` must include the hidden HTML comment from [README_snippet.md](README_snippet.md) at the top; confirm it after copying the template.
+- **RU:** `README.md` и `README.en.md` должны начинаться с точного скрытого HTML-комментария из [README_snippet.md](../../README_snippet.md); проверяйте его после интеграции и обновления.
+  **EN:** `README.md` and `README.en.md` must start with the exact hidden HTML comment from [README_snippet.md](../../README_snippet.md); verify it after integration and updates.

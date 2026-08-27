@@ -5,7 +5,7 @@
 - `network_access`: `restricted` | `enabled`
 - `approval_policy`: `never` | `on-request` | `on-failure` | `untrusted`
 
-## Дефолт для шаблона / Template default
+## Рабочий режим по умолчанию / Working default
 - RU: Эксперименты и артефакты писать только в `tmp/ai/**`.
   EN: Write experiments/artifacts only under `tmp/ai/**`.
 
@@ -41,9 +41,11 @@
 - RU: Если для запуска нужны токены/ключи, не пытаться “угадывать” их расположение; спросить пользователя и действовать по `local/ai/project_addenda.md` (если есть).
   EN: If tokens/keys are required, do not guess their location; ask the user and follow `local/ai/project_addenda.md` if present.
 
-## Шаблонные temp dirs / Template temp dirs
-- RU: Если инструмент требует “домашний каталог”/кеш, направлять его в `tmp/ai/**` (пример: `tmp/ai/gemini_home`, `tmp/ai/qwen_home`, `tmp/ai/copilot_home`, `tmp/ai/claude_home`, `tmp/ai/cli_tokens`) и затем очищать.
-  EN: If a tool needs a “home dir”/cache, route it under `tmp/ai/**` (example: `tmp/ai/gemini_home`, `tmp/ai/qwen_home`, `tmp/ai/copilot_home`, `tmp/ai/claude_home`, `tmp/ai/cli_tokens`) and clean up afterwards.
+## Временные каталоги инструментов / Tool temp dirs
+- RU: Если инструмент требует временный домашний каталог или кеш, направляйте только несекретные данные в `tmp/ai/**` (например, `tmp/ai/gemini_home`, `tmp/ai/qwen_home`, `tmp/ai/copilot_home`, `tmp/ai/claude_home`) и затем очищайте. Не копируйте туда учётные данные.
+  EN: If a tool needs a temporary home or cache, route only non-secret data under `tmp/ai/**` (for example, `tmp/ai/gemini_home`, `tmp/ai/qwen_home`, `tmp/ai/copilot_home`, `tmp/ai/claude_home`) and clean it afterwards. Do not copy credentials there.
+- RU: `tmp/ai/cli_tokens` — устаревший путь с возможными учётными данными. Проверяйте только наличие пути, не читайте содержимое и удаляйте его только после явного подтверждения пользователя.
+  EN: `tmp/ai/cli_tokens` is a deprecated path that may contain credentials. Check only whether the path exists, do not inspect its contents, and remove it only after explicit user approval.
 
 ## Матрица поведения / Behavior matrix
 - RU: `read-only` — только чтение, без записей/сети/установок/тестов с файловым выводом.

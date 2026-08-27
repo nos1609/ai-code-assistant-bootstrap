@@ -25,16 +25,16 @@
   EN: Suggest the next verification step (tests/checks) if applicable.
 
 ## Мини-чеклист сдачи / Delivery mini-checklist
-- RU: Перед ответом убедиться, что запрос уже записан в `requests.log` (hard‑gate).
-  EN: Before replying, confirm the request is already logged in `requests.log` (hard gate).
+- RU: Перед ответом убедиться, что запрос уже записан в основной или обязательный резервный `requests.log` (hard-gate).
+  EN: Before replying, confirm the request is in the primary `requests.log` or mandatory fallback (hard gate).
 - RU: Указать изменённые файлы с привязкой к строкам (`path:line`), если это помогает проверке.
   EN: List changed files with line anchors (`path:line`) when it helps review.
 - RU: Если запускались проверки/скрипты — указать какие; если не запускались — явно сказать почему.
   EN: If checks/scripts were run, list them; if none were run, explicitly say why.
 - RU: Если нужны ручные действия — дать команды, готовые к копипасте, и порядок выполнения.
   EN: If manual steps are needed, provide copy-paste-ready commands and ordering.
-- RU: Кратко отметить статус логирования (включено/отключено, где логи лежат).
-  EN: Briefly state logging status (enabled/disabled, where logs live).
+- RU: Кратко подтвердить обязательную запись и назвать путь журнала.
+  EN: Briefly confirm the mandatory entry and name the log path.
 - RU: Проверить отсутствие секретов/PII в выводе и артефактах; временные каталоги очистить или убедиться, что они скрыты через `.git/info/exclude`.
   EN: Ensure no secrets/PII leak into outputs/artifacts; clean temp dirs or ensure they are excluded via `.git/info/exclude`.
 - RU: Зафиксировать шаги/решения в `local/ai/session_history.md`; новые договорённости продублировать в `local/ai/chat_context.md` (коротко).

@@ -17,10 +17,8 @@
 ## Важные детали / Important details
 - RU: Использовать относительные пути в симлинках, чтобы перенос/клонирование работали.
   EN: Use relative symlink targets so moving/cloning the repo keeps links valid.
-- RU: `.git/info/exclude` должен скрывать *эти файлы* (как служебные артефакты шаблона), но не должен скрывать весь каталог `.github/` (workflow-файлы проекта должны оставаться отслеживаемыми).
-  EN: `.git/info/exclude` must hide *these files* (template artifacts), but must not ignore the entire `.github/` directory (project workflows must remain tracked).
-  - RU: Причина: `.github/workflows/*` — это GitHub Actions; если скрыть весь `.github/`, workflows пропадут из репозитория.
-    EN: Reason: `.github/workflows/*` is GitHub Actions; if you ignore all of `.github/`, workflows disappear from the repo.
+- RU: `.git/info/exclude` не должен скрывать эти ссылки, `AGENTS.md` или весь каталог `.github/`; инструкции и workflow-файлы проекта должны оставаться видимыми Git.
+  EN: `.git/info/exclude` must not hide these links, `AGENTS.md`, or the entire `.github/` directory; instructions and project workflow files must remain visible to Git.
 - RU: Порядок применения разных “instruction file” форматов не гарантируется (AGENTS/Copilot/Gemini/другие). Поэтому держим один источник истины и сводим остальные файлы к ссылкам на него.
   EN: The application order of different instruction-file formats is not guaranteed (AGENTS/Copilot/Gemini/others). Use `AGENTS.md` as the single source of truth and make the rest point to it.
 - RU: Для Copilot могут требоваться настройки редактора/IDE для включения instruction files (например, соответствующая настройка в VS Code). Если поведение отличается — зафиксировать в `local/ai/chat_context.md`.

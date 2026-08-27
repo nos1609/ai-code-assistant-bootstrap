@@ -20,8 +20,8 @@
   **EN:** Follow the context hierarchy: `local/ai/chat_context.md` → `local/ai/project_addenda.md` → `local/ai/session_history.md`.
 - **RU:** В первом ответе подтверждаю язык, род, желаемую детализацию и доступность CLI; прошу сообщать об изменениях.
   **EN:** First reply confirms language, gendered form, detail level, and CLI availability; invite updates if anything changes.
-- **RU:** Формат ответов — согласно [AGENTS.md](../AGENTS.md). Перед запуском нового CLI изучаю `--help`.
-  **EN:** Responses follow [AGENTS.md](../AGENTS.md); run `--help` before using a new CLI.
+- **RU:** Формат ответов — согласно [AGENTS.md](../../AGENTS.md). Перед запуском нового CLI изучаю `--help`.
+  **EN:** Responses follow [AGENTS.md](../../AGENTS.md); run `--help` before using a new CLI.
 - **RU:** При ограничениях песочницы прошу эскалацию (`with_escalated_permissions=true` + justification) вместо обхода.
   **EN:** Request escalations (`with_escalated_permissions=true` + justification) whenever the sandbox blocks required actions.
 
@@ -42,8 +42,8 @@
 - **EN:** List key docs (runbooks, onboarding) for quick reference.
 
 ## Логирование / Logging
-- **RU:** Логирование включено (`local/ai/<assistant>/sessions.log`, `requests.log`), формат JSONL, ISO-время (`YYYY-MM-DDTHH:MM:SSZ`). При запрете пользователем делаю пометку.
-- **EN:** Logging is enabled (JSONL with ISO timestamps); note explicitly if the user disables it.
+- **RU:** Логирование включено в `local/ai/<assistant>/`, формат JSONL, время в ISO 8601 UTC.
+- **EN:** Logging is enabled under `local/ai/<assistant>/` using JSONL and ISO 8601 UTC timestamps.
 - **RU:** Отмечаю текущие `sandbox_mode`, `network_access`, `approval_policy`; изменения фиксирую отдельной строкой.
 - **EN:** Record the current `sandbox_mode`, `network_access`, and `approval_policy`; append lines when they change.
 
@@ -54,11 +54,11 @@
 ## Процедуры / Procedures
 - **RU:**
   - Минимизировать ручной ввод: делю инструкции на короткие команды.
-  - После каждой консультации обновляю `local/ai/session_history.md`, а при закрытии — `local/ai/session_summaries/<ISO>.md` с чек-листом `[summary][history][path][reminder][tmp cleanup]`.
+  - После каждой консультации обновляю `local/ai/session_history.md`, а при закрытии — `local/ai/session_summaries/<YYYYMMDDTHHMMSSZ>.md` с чек-листом `[summary][history][path][reminder][tmp cleanup]`.
   - Многоагентные консультации: запускаю минимум `<N>` ассистентов через `local/ai/scripts/consult.py execute -a ...`, затем `process`.
 - **EN:**
   - Keep commands short for manual entry.
-  - Update `local/ai/session_history.md` after each consultation; on closure create `local/ai/session_summaries/<ISO>.md` and tick the checklist `[summary][history][path][reminder][tmp cleanup]`.
+  - Update `local/ai/session_history.md` after each consultation; on closure create `local/ai/session_summaries/<YYYYMMDDTHHMMSSZ>.md` and tick the checklist `[summary][history][path][reminder][tmp cleanup]`.
   - Multi-assistant workflow: run at least `<N>` assistants via `local/ai/scripts/consult.py execute -a ...`, then `process`.
 
 ## Хронология текущей сессии / Session request log
@@ -76,6 +76,8 @@
 ## Логи и hand-off / Logs & hand-off
 - **RU:** Актуальные журналы: `local/ai/<assistant>/sessions.log`, `local/ai/<assistant>/requests.log` (JSONL, ISO UTC).
   **EN:** Current logs: `local/ai/<assistant>/sessions.log`, `local/ai/<assistant>/requests.log` (JSONL, ISO UTC).
+- **RU:** Если основной `requests.log` небезопасен, отслеживается Git или недоступен, обязательный временный путь — `tmp/ai/<assistant>/requests.log`.
+  **EN:** If the primary `requests.log` is unsafe, tracked by Git, or unavailable, the mandatory temporary path is `tmp/ai/<assistant>/requests.log`.
 - **RU:** Долгосрочный контекст — `local/ai/session_history.md`; итоговые сводки — `local/ai/session_summaries/`.
   **EN:** Long-term context lives in `local/ai/session_history.md`; final summaries reside in `local/ai/session_summaries/`.
 - **RU:** При hand-off обновляю `handoff_from` / `handoff_to` в `local/ai/<assistant>/sessions.log` и ссылку на последнюю сводку.

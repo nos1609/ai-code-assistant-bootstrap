@@ -1,20 +1,20 @@
-# После копирования шаблона уберите решётки со строк ниже,
-# чтобы приватные инструкции не попали в систему контроля версий.
-# Uncomment entries below after copying the template into your project
-# to keep private instructions out of version control.
-
-# При интеграции шаблона скопируйте строки ниже в `.git/info/exclude`,
-# чтобы спрятать служебные артефакты без изменений `.gitignore` проекта:
+# Скопируйте строки ниже в `.git/info/exclude`, чтобы скрыть только изменяемое
+# локальное состояние. Обязательные инструкции и скрипты должны оставаться видимыми Git.
+# Copy the entries below to `.git/info/exclude` to hide mutable local state only.
+# Mandatory instructions and scripts must remain visible to Git.
 # BEGIN EXCLUDE LIST (for .git/info/exclude)
-# .gemini/
-# .claude/
-# .github/copilot-instructions.md
-# .qwen/
-# AGENTS.md
-# CLAUDE.md
-# GEMINI.md
-# local/ai/
-# QWEN.md
-# README_snippet.md
+# .codex/
+# AGENTS.override.md
+# local/ai/bootstrap.ready
+# local/ai/chat_context.md
+# local/ai/project_addenda.md
+# local/ai/session_history.md
+# local/ai/context_packs/
+# local/ai/session_summaries/*
+# !local/ai/session_summaries/README.md
+# local/ai/*/requests.log
+# local/ai/*/sessions.log
+# local/ai/*/*.session
+# local/ai/ai-nest/
 # tmp/ai/
 # END EXCLUDE LIST

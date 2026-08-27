@@ -12,6 +12,7 @@ Audit is read-only. It must answer:
 - Which instruction links are missing or wrong?
 - Which local-only/runtime paths are tracked by git?
 - Which required `.git/info/exclude` lines are missing?
+- Does the deprecated `tmp/ai/cli_tokens` credential path still exist?
 
 ## Plan
 
@@ -26,13 +27,15 @@ Plan emits operations without writing. Group results by:
 Apply executes safe operations only:
 
 - create missing managed files;
-- insert/move the required `AGENTS.md` instruction block while preserving existing project rules;
+- replace drifting framework-owned files with the required version;
+- insert, update, or move the marked `AGENTS.md` instruction block while preserving existing project rules;
 - create ensure-if-missing files only when absent;
-- insert/move README snippet;
-- append missing exclude lines;
+- insert, move, or update the recognized top README protocol snippet without changing the project body;
+- remove exact obsolete scaffold-wide exclude lines and add missing runtime-only lines;
 - create missing instruction links/hardlinks.
 
-Apply must skip conflicts. Forced replacement of managed files requires an explicit user request and `-ForceManagedExact`.
+Apply must skip protected-file and ambiguous-marker conflicts. A complete `AGENTS.md` replacement requires an explicit user request and `-ForceManagedExact`.
+Apply must block unknown hardlinks and must preserve declared instruction hardlinks when updating `AGENTS.md`.
 
 ## Verify
 
@@ -43,6 +46,7 @@ Verify fails when required invariants are still unmet:
 - missing exclude lines;
 - missing or wrong instruction links;
 - tracked local-only runtime files;
-- managed file drift not explicitly accepted.
+- deprecated `tmp/ai/cli_tokens` credential residue;
+- framework-owned file drift.
 
 Use `Verify` after `Apply`. Report the exact failing paths.

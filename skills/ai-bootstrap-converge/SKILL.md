@@ -30,7 +30,7 @@ Your job is to converge the target repository to that required framework while p
 - Preserve existing README content, `local/ai/chat_context.md`, `local/ai/project_addenda.md`, session history, logs, summaries, context packs, `.codex/**`, and `AGENTS.override.md`.
 - Do not edit tracked `.gitignore` in target repositories for local runtime hygiene. Update `.git/info/exclude`.
 - Do not overwrite existing protected files. Insert or update only the explicitly allowed snippet/lines.
-- Do not overwrite conflicting instruction files or managed files unless the user explicitly authorizes the force path after seeing the plan.
+- Replace drifting framework-owned files with the required version. Preserve project-owned instruction files and report link conflicts instead of overwriting them.
 
 ## Command Examples
 
@@ -60,14 +60,15 @@ pwsh -NoProfile -File "$skill\scripts\converge.ps1" -Mode Plan -Target $target -
 
 ## Operation Semantics
 
-- `EnsureManagedFile`: create missing template-managed files; report conflicts for differing existing files unless force is explicitly requested.
-- `EnsureAgentsInstructions`: create missing `AGENTS.md`, or insert/move the required template instruction block to the top while preserving existing project-owned rules.
+- `EnsureManagedFile`: create missing framework-owned files and replace drifting copies with the required version.
+- `EnsureAgentsInstructions`: create missing `AGENTS.md`, or update/move its marked managed block to the top while preserving project-owned rules outside the block. Upgrade a recognized legacy unmarked block in place. Treat malformed or duplicate markers as a conflict. `-ForceManagedExact` is reserved for an explicitly approved complete `AGENTS.md` replacement.
 - `EnsureIfMissing`: create placeholder/sample files only when absent.
-- `EnsureSnippetPresent`: patch README files by inserting the exact `README_snippet.md` content at the top.
-- `EnsureExcludeLines`: add required local-only paths to `.git/info/exclude` without deleting unrelated entries.
+- `EnsureSnippetPresent`: insert or move the exact `README_snippet.md` content to the top. Replace one recognized previous top protocol comment while preserving the README body; treat misplaced or duplicate protocol markers as conflicts.
+- `EnsureExcludeLines`: when the target is the Git worktree root, remove only the exact obsolete scaffold-wide entries, add required runtime-only paths to the resolved common exclude, and preserve every unrelated line. Never modify parent Git metadata for a nested target.
 - `EnsureInstructionLink`: create symlink/hardlink to `AGENTS.md`; report conflict when an existing instruction file contains different project-owned content.
 - `EnsureSkillDiscoveryLink`: create `.agents/skills/ai-bootstrap-converge` and `.claude/skills/ai-bootstrap-converge` only as symlinks to `../../skills/ai-bootstrap-converge`; never duplicate files there.
-- `ReportLocalOnlyTracked`: report runtime/local-only files that are tracked by git.
+- `ReportLocalOnlyTracked`: report every mutable runtime/local-only path tracked by Git, including readiness, context, addenda, history, logs, summaries, and context packs. Removing paths from the index requires explicit user approval.
+- `ReportLegacyCredentialResidue`: report `tmp/ai/cli_tokens` when present without reading or removing it. Cleanup requires explicit user approval.
 
 Read `references/workflow.md` for detailed review and reporting expectations.
 
