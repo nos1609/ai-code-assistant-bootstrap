@@ -13,11 +13,16 @@
 2) RU: Перепроверить `local/ai/chat_context.md` и свежие записи в `local/ai/session_history.md`, чтобы договорённости не потерялись.
    EN: Re-check `local/ai/chat_context.md` and recent entries in `local/ai/session_history.md` to ensure agreements are captured.
 
-3) RU: Убедиться, что каталог `local/ai/session_summaries/` существует (и что он скрыт через `.git/info/exclude`).
-   EN: Ensure `local/ai/session_summaries/` exists (and is excluded via `.git/info/exclude`).
+2a) RU: Если в Codex установлен и доверен хук пакета контекста, не запускайте локальные генераторы репозитория вручную: при фактическом сжатии хук сам выполняет `PreCompact` и `PostCompact`. Отсутствие необязательного локального расширения не блокирует закрытие.
+    EN: If the Codex context-pack hook is installed and trusted, do not invoke repo-local generators manually: on an actual compaction the hook runs `PreCompact` and `PostCompact` itself. Missing optional repo-local enrichment does not block closure.
+2b) RU: Независимо от наличия хука переносимыми артефактами закрытия остаются сводка из шага 4 и запись в `local/ai/session_history.md`. Если хук недоступен, завершить эти шаги, явно отметить пробелы контекста и не создавать фиктивный пакет.
+    EN: Regardless of hook availability, the portable closure artifact is the step 4 summary plus its `local/ai/session_history.md` entry. If the hook is unavailable, complete those steps, state any context gaps explicitly, and do not create a placeholder pack.
 
-4) RU: Сформировать `local/ai/session_summaries/<ISO8601>.md` (`YYYY-MM-DDTHH:MM:SSZ`) со структурой:
-   EN: Create `local/ai/session_summaries/<ISO8601>.md` (`YYYY-MM-DDTHH:MM:SSZ`) with this layout:
+3) RU: Убедиться, что каталог `local/ai/session_summaries/` существует и не отслеживается Git.
+   EN: Ensure `local/ai/session_summaries/` exists and is not tracked by Git.
+
+4) RU: Сформировать `local/ai/session_summaries/<YYYYMMDDTHHMMSSZ>.md` со структурой:
+   EN: Create `local/ai/session_summaries/<YYYYMMDDTHHMMSSZ>.md` with this layout:
    - RU: Контекст
      EN: Context
    - RU: Системные указания
@@ -29,7 +34,7 @@
    - RU: Проблемы и решения
      EN: Issues & fixes
    - RU: Рекомендации / Следующие шаги (чек‑лист)
-     EN: Recommendations / Next steps (checklist)
+     EN: Recommendations / Next steps (must be a checklist; no prose)
    - RU: Дополнительные материалы (выводы CLI/логи, например `tmp/ai/<tool>_*.txt`)
      EN: Additional materials (CLI outputs/logs, e.g. `tmp/ai/<tool>_*.txt`)
    - RU: Открытые вопросы

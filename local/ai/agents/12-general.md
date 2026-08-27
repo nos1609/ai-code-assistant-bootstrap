@@ -1,7 +1,7 @@
 # Общие требования / General requirements
 #
-# RU: P1+ правила, которые важны для настройки и стабильной работы шаблона.
-# EN: P1+ rules important for stable template usage.
+# RU: P1+ правила для настройки и стабильной работы агентского каркаса.
+# EN: P1+ rules for stable agent-scaffold configuration and operation.
 
 ## Приоритет источников / Source priority
 - RU: [P0_CRITICAL] При конфликте правил следовать `local/ai/chat_context.md` и сообщать пользователю о расхождениях.
@@ -28,8 +28,8 @@
 ## Контракты файлов / File contract
 - RU: `local/ai/chat_context.md` должен содержать как минимум: системные указания, quick profile (язык/род/окружение/CLI/logging), и статус готовности bootstrap.
   EN: `local/ai/chat_context.md` must contain at least: system directives, a quick profile (language/gender/environment/CLI/logging), and bootstrap readiness status.
-- RU: Чек‑лист для `local/ai/session_summaries/<ISO8601>.md` держать в `local/ai/agents/09-closure.md`.
-  EN: Keep the checklist for `local/ai/session_summaries/<ISO8601>.md` in `local/ai/agents/09-closure.md`.
+- RU: Чек-лист для `local/ai/session_summaries/<YYYYMMDDTHHMMSSZ>.md` держать в `local/ai/agents/09-closure.md`.
+  EN: Keep the checklist for `local/ai/session_summaries/<YYYYMMDDTHHMMSSZ>.md` in `local/ai/agents/09-closure.md`.
 
 ## Проектные дополнения / Project addenda
 - RU: Если явных дополнений нет — спросить у пользователя, нужно ли учитывать внешние документы/соглашения.

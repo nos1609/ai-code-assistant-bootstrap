@@ -12,7 +12,10 @@
   EN: `AGENTS.override.md` has the same limit — keep it short (deltas + links).
 - RU: Для областей/подпапок использовать `subdir/AGENTS.md` для локальных правил.
   EN: For sub-areas, use `subdir/AGENTS.md` files for local rules.
+- RU: При сжатии контекста установленный и доверенный хук Codex автоматически выполняет цикл `PreCompact -> PostCompact -> однократная инъекция`; журнал диалога и пакеты хранятся вне репозитория в `~/.codex/context_packs/`.
+  EN: During compaction, an installed and trusted Codex context-pack hook automatically runs `PreCompact -> PostCompact -> one-shot injection`; its ledger and packs live outside the repository under `~/.codex/context_packs/`.
+- RU: Не требуй локальный генератор пакета восстановления или пользовательский промпт сжатия. Используй такое расширение только при наличии реального файла и явной проектной инструкции.
+  EN: Do not require a repo-local recovery-pack generator or custom compaction prompt. Use such an extension only when the file exists and project instructions explicitly enable it.
 
 ## Ссылки / Links
 - Docs: https://developers.openai.com/codex/guides/agents-md
-
