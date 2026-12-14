@@ -1,85 +1,62 @@
 ---
 name: ai-bootstrap-converge
-description: Use when installing, updating, auditing, planning, applying, or verifying the ai-code-assistant-bootstrap framework in a target repository. Enforces the mandatory assistant instruction scaffold from a template repo while preserving existing project-owned README content, local AI context, logs, overrides, and user instructions.
+description: Use when installing, updating, auditing, planning, applying or verifying ai-code-assistant-bootstrap in a target repository. Preserve project rules and local state.
 ---
 
 # AI Bootstrap Converge
 
-This skill enforces the AI assistant bootstrap framework in a target repository.
-
-Do not treat the framework as optional after this skill is invoked. The repository must converge to the required scaffold: root instructions, module files, scripts, bundled repo skills, instruction links, README marker, local exclude hygiene, and verification rules.
-
-Your job is to converge the target repository to that required framework while preserving project-owned content. Never blindly copy a template tree over the target.
+The scaffold is mandatory. Do not ask whether to install it. Never copy a template tree over the target.
 
 ## Workflow
 
-1. Identify the target repository.
-2. Identify the template source repository or git URL. If none is explicit, prefer `AI_BOOTSTRAP_TEMPLATE`; otherwise ask for the template path/ref.
-3. Read `references/file-policy.md` before deciding whether a file is managed, patch-only, ensure-if-missing, link-target, or local-only.
-4. Use `scripts/converge.ps1` on Windows/PowerShell targets or `scripts/converge.sh` on POSIX targets, resolving `scripts/` from this skill directory.
-   - `Audit`: inspect current state and report drift.
-   - `Plan`: show convergence operations.
-   - `Apply`: apply safe operations only.
-   - `Verify`: fail if required invariants are still missing or drifting.
-5. Report framework setup separately from preserved project-owned content and unresolved conflicts.
+1. Set `$target` to the target repository and `$template` to the template directory or Git URL. Use absolute local paths.
+   If no source was specified, use `AI_BOOTSTRAP_TEMPLATE` or ask for the missing source and ref.
+2. Read [file policy](references/file-policy.md) before classifying files. Use the [workflow](references/workflow.md) section for the requested mode.
+3. Use `Audit` to inspect drift and `Plan` to preview changes. Both are read-only.
+4. For installation or update, run `Audit`, review `Plan`, then run `Apply`. Follow every `Apply` with `Verify`, even after partial changes.
+5. Report scaffold changes, preserved project content and unresolved paths separately.
 
-## Mandatory Posture
+## Run the loaded skill
 
-- Never ask whether the bootstrap framework should exist after this skill is invoked. It should.
-- Ask only when convergence would overwrite or merge project-owned content.
-- Preserve existing README content, `local/ai/chat_context.md`, `local/ai/project_addenda.md`, session history, logs, summaries, context packs, `.codex/**`, and `AGENTS.override.md`.
-- Do not edit tracked `.gitignore` in target repositories for local runtime hygiene. Update `.git/info/exclude`.
-- Do not overwrite existing protected files. Insert or update only the explicitly allowed snippet/lines.
-- Replace drifting framework-owned files with the required version. Preserve project-owned instruction files and report link conflicts instead of overwriting them.
-
-## Command Examples
+Set `$skillFile` (pwsh) or `$skill_file` (POSIX) to the absolute path of the **loaded** `SKILL.md`.
+Run only the adjacent bundled script. Stop if unavailable. Never search the working directory, target or template for another copy.
+Replace `Audit` with the selected mode. For Git sources, pass the requested ref with `-SourceRef` or `--source-ref`.
 
 ```powershell
-$skill = Join-Path (Get-Location) 'skills\ai-bootstrap-converge'
-$target = 'C:\path\to\target-repo'
-$template = 'C:\path\to\ai-code-assistant-bootstrap'
-pwsh -NoProfile -File "$skill\scripts\converge.ps1" -Mode Audit  -Target $target -Template $template
-pwsh -NoProfile -File "$skill\scripts\converge.ps1" -Mode Plan   -Target $target -Template $template
-pwsh -NoProfile -File "$skill\scripts\converge.ps1" -Mode Apply  -Target $target -Template $template
-pwsh -NoProfile -File "$skill\scripts\converge.ps1" -Mode Verify -Target $target -Template $template
+if (!$target -or !$template) { throw 'Set target and template' }
+if (!$skillFile -or ![IO.Path]::IsPathFullyQualified($skillFile)) { throw 'Expected absolute SKILL.md path' }
+if ([IO.Path]::GetFileName($skillFile) -cne 'SKILL.md' -or ![IO.File]::Exists($skillFile)) { throw 'Missing SKILL.md' }
+$skill = Split-Path -LiteralPath $skillFile
+& pwsh -NoProfile -File "$skill/scripts/converge.ps1" -Mode Audit -Target $target -Template $template
+if ($LASTEXITCODE) { throw "Converge exited with $LASTEXITCODE" }
 ```
 
 ```sh
-skill="$(pwd)/skills/ai-bootstrap-converge"
-sh "$skill/scripts/converge.sh" --mode audit --target /path/to/repo --template /path/to/ai-code-assistant-bootstrap
-sh "$skill/scripts/converge.sh" --mode plan --target /path/to/repo --template /path/to/ai-code-assistant-bootstrap
-sh "$skill/scripts/converge.sh" --mode apply --target /path/to/repo --template /path/to/ai-code-assistant-bootstrap
-sh "$skill/scripts/converge.sh" --mode verify --target /path/to/repo --template /path/to/ai-code-assistant-bootstrap
+case ${skill_file-} in
+  /*/SKILL.md) skill=${skill_file%/*} ;;
+  *) echo 'Expected absolute SKILL.md path' >&2; exit 1 ;;
+esac
+[ -f "$skill_file" ] || { echo 'Missing SKILL.md' >&2; exit 1; }
+sh "$skill/scripts/converge.sh" --mode audit --target "${target:?Set target}" --template "${template:?Set template}"
 ```
 
-For git sources:
+## Safeguards
 
-```powershell
-pwsh -NoProfile -File "$skill\scripts\converge.ps1" -Mode Plan -Target $target -Template https://example.invalid/ai-code-assistant-bootstrap.git -SourceRef main
-```
-
-## Operation Semantics
-
-- `EnsureManagedFile`: create missing framework-owned files and replace drifting copies with the required version.
-- `EnsureAgentsInstructions`: create missing `AGENTS.md`, or update/move its marked managed block to the top while preserving project-owned rules outside the block. Upgrade a recognized legacy unmarked block in place. Treat malformed or duplicate markers as a conflict. `-ForceManagedExact` is reserved for an explicitly approved complete `AGENTS.md` replacement.
-- `EnsureIfMissing`: create placeholder/sample files only when absent.
-- `EnsureSnippetPresent`: insert or move the exact `README_snippet.md` content to the top. Replace one recognized previous top protocol comment while preserving the README body; treat misplaced or duplicate protocol markers as conflicts.
-- `EnsureExcludeLines`: when the target is the Git worktree root, remove only the exact obsolete scaffold-wide entries, add required runtime-only paths to the resolved common exclude, and preserve every unrelated line. Never modify parent Git metadata for a nested target.
-- `EnsureInstructionLink`: create symlink/hardlink to `AGENTS.md`; report conflict when an existing instruction file contains different project-owned content.
-- `EnsureSkillDiscoveryLink`: create `.agents/skills/ai-bootstrap-converge` and `.claude/skills/ai-bootstrap-converge` only as symlinks to `../../skills/ai-bootstrap-converge`; never duplicate files there.
-- `ReportLocalOnlyTracked`: report every mutable runtime/local-only path tracked by Git, including readiness, context, addenda, history, logs, summaries, and context packs. Removing paths from the index requires explicit user approval.
-- `ReportLegacyCredentialResidue`: report `tmp/ai/cli_tokens` when present without reading or removing it. Cleanup requires explicit user approval.
-
-Read `references/workflow.md` for detailed review and reporting expectations.
+- Apply only safe operations. Preserve project rules, README bodies, overrides, context and logs. Ask before merging or overwriting project content.
+- Reject unsafe paths, unknown hardlinks and ambiguous markers. Preserve declared instruction hardlinks. Report link conflicts; never substitute copies.
+- Replace all of `AGENTS.md` only on explicit request with `-ForceManagedExact` or `--force-managed-exact`.
+- Patch the resolved Git `info/exclude` only at the target worktree root. Never change the target `.gitignore` or parent Git metadata.
+- Report tracked local state and the presence of `tmp/ai/cli_tokens` without inspecting credentials. Require explicit approval for index removal or credential cleanup.
 
 ## Validation
 
-After editing this skill, run:
+After editing this skill, run these checks from the template root. Set `$skillCreator` to the installed `skill-creator` directory.
+Use Python with PyYAML already installed, or run the validator with `uv run --with pyyaml python`.
 
 ```powershell
 Invoke-Pester skills\ai-bootstrap-converge\tests
 shellcheck skills/ai-bootstrap-converge/scripts/converge.sh
-uv run --with pyyaml python <path-to-skill-creator>\scripts\quick_validate.py skills\ai-bootstrap-converge
+python "$skillCreator/scripts/quick_validate.py" skills/ai-bootstrap-converge
 plugin-eval analyze skills\ai-bootstrap-converge --format markdown
 ```
 

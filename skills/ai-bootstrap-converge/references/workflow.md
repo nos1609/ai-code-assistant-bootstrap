@@ -1,52 +1,30 @@
-# Workflow Details
+# Review and reporting
 
 ## Audit
 
-Audit is read-only. It must answer:
-
-- Which required framework files are missing?
-- Which managed files differ from the template?
-- Which bundled repo skills are missing or drifting?
-- Which agent-specific skill discovery links are missing, wrong, or blocked by platform permissions?
-- Which protected files need allowed patch operations?
-- Which instruction links are missing or wrong?
-- Which local-only/runtime paths are tracked by git?
-- Which required `.git/info/exclude` lines are missing?
-- Does the deprecated `tmp/ai/cli_tokens` credential path still exist?
+Inspect the target without changing it. Compare the scaffold with the selected template.
+Report missing or changed managed files, including bundled skills, and required patches to protected files.
+Check instruction links, skill discovery links, runtime exclusions, tracked local state and legacy credential residue.
+Distinguish incorrect links from platform restrictions.
 
 ## Plan
 
-Plan emits operations without writing. Group results by:
+Do not write to the target. Group operations by outcome:
 
-- Safe operations: can be applied without losing project-owned content.
-- Conflicts: require explicit user decision.
-- Informational drift: tracked local-only files, missing optional links, or environment-specific limits.
+- Safe changes: show the affected paths and proposed operations.
+- `CONFLICT` or `BLOCKED`: explain what prevents the change. Preserve the affected files.
+- `NEEDS_DECISION`: list tracked local paths and legacy credential residue separately from safe changes.
+- `SKIP`: explain why the operation does not apply, such as a target below the Git root.
 
 ## Apply
 
-Apply executes safe operations only:
-
-- create missing managed files;
-- replace drifting framework-owned files with the required version;
-- insert, update, or move the marked `AGENTS.md` instruction block while preserving existing project rules;
-- create ensure-if-missing files only when absent;
-- insert, move, or update the recognized top README protocol snippet without changing the project body;
-- remove exact obsolete scaffold-wide exclude lines and add missing runtime-only lines;
-- create missing instruction links/hardlinks.
-
-Apply must skip protected-file and ambiguous-marker conflicts. A complete `AGENTS.md` replacement requires an explicit user request and `-ForceManagedExact`.
-Apply must block unknown hardlinks and must preserve declared instruction hardlinks when updating `AGENTS.md`.
+Apply only safe operations allowed by the [file policy](file-policy.md).
+Do not bypass a conflict with a manual copy or a force flag.
+Exit code 2 indicates a conflict or blocked operation. Some safe changes may already have succeeded.
+Review the affected paths before retrying.
 
 ## Verify
 
-Verify fails when required invariants are still unmet:
-
-- missing mandatory managed files;
-- missing README snippet;
-- missing exclude lines;
-- missing or wrong instruction links;
-- tracked local-only runtime files;
-- deprecated `tmp/ai/cli_tokens` credential residue;
-- framework-owned file drift.
-
-Use `Verify` after `Apply`. Report the exact failing paths.
+Verify the same target against the same template and ref, even after a partial apply.
+Report the exact paths for `MISSING`, `DRIFT`, `CONFLICT`, `BLOCKED` and `NEEDS_DECISION`.
+Any such result fails verification. A successful Apply alone does not establish readiness.
