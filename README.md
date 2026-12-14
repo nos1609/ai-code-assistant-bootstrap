@@ -49,7 +49,7 @@ Treat `tmp/ai/cli_tokens` as deprecated credential residue. If it exists, do not
 - [README_snippet.md](README_snippet.md) — исходник HTML-комментария для ручного переиспользования.
 - [local/ai/scripts/init.sh](local/ai/scripts/init.sh) — скрипт для развёртывания симлинков и применения канонического списка изменяемого локального состояния к `.git/info/exclude`; также обновляет `local/ai/bootstrap.ready` (первая строка `true`, дальше только элементы списка).
 - [local/ai/scripts/bootstrap_check.sh](local/ai/scripts/bootstrap_check.sh) / [local/ai/scripts/bootstrap_check.ps1](local/ai/scripts/bootstrap_check.ps1) — обязательная проверка README, точных целей ссылок, `.git/info/exclude` и JSONL-журналов.
-- `local/ai/scripts/` — проектные утилиты (например, сбор открытых пунктов, оркестрация консультаций, тримминг логов); смотрите комментарии внутри скриптов.
+- [collect_open_items.py](local/ai/scripts/collect_open_items.py) собирает открытые вопросы из сводок сессий.
 - `local/ai/<assistant>/sessions.log` и `local/ai/<assistant>/requests.log` — обязательные JSONL-журналы для всех ассистентов (`gemini`, `qwen`, `codex`, `copilot`, `claude`).
 - [local/ai/session_history.md](local/ai/session_history.md) и `local/ai/session_summaries/` — рабочий журнал и сводки для передачи контекста.
 - `local/ai/gemini`, `local/ai/qwen`, `local/ai/codex`, `local/ai/copilot`, `local/ai/claude` — содержат образцы записей для единообразного оформления журналов.
@@ -59,10 +59,7 @@ Treat `tmp/ai/cli_tokens` as deprecated credential residue. If it exists, do not
 - **`local/ai/project_addenda.md`.** **Заполните** матрицу окружений (ОС, права, инструменты), правила «можно/нельзя», политику аутентификации без значений секретов и требования к логам. При отсутствии данных используйте плейсхолдеры, но **сохраните** двуязычную структуру.
 - **`local/ai/chat_context.md`.** Укажите рабочий язык, род, краткий профиль окружения, «Разрешённые противоречия», чек-лист закрытия сессии и напоминания по логам. Этот файл первым читают все ассистенты.
 - **Журналы ассистентов.** Для `sessions.log` используйте `session_id`, `started_at`, `assistant`, `language`, `gender`, `logging_precision`; для `requests.log` — `timestamp`, `request_id`, `assistant`, `summary`, `tools`, `status`. Время — ISO 8601 UTC.
-- **Многоагентные консультации.** Используйте проектные скрипты из `local/ai/scripts/` (укажите параметры в addenda), храните сырые логи в `tmp/ai/consultation_runs/`, обработанные — в `tmp/ai/assistant_contexts/`.
-  Пример запуска:
-  `python local/ai/scripts/consult.py execute -a claude,gemini,qwen,codex,copilot -p "Проверьте изменения и риски"`
-  `python local/ai/scripts/consult.py process <run_id>`
+- **Консультации.** Согласуйте участников и материалы, которые им можно передать. Запустите установленный скилл `consult-runner` из корня целевого репозитория. Запишите выводы и ссылки на ответы в `local/ai/session_history.md`.
 - **Bootstrap-процедура.** После первичного заполнения README, симлинков и логов запустите `local/ai/scripts/bootstrap_check.sh`/`.ps1` и зафиксируйте результат в `local/ai/chat_context.md` и `local/ai/session_history.md`, чтобы следующий ассистент видел статус готовности.
 
 > ⚠️ **Windows PowerShell:** если политика исполнения блокирует запуск `.ps1`, временно ослабьте её только для текущей сессии:

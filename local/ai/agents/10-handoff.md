@@ -37,5 +37,5 @@
 | Temp dirs / Temp dirs | Разрешено ли создавать tool temp dirs; кто чистит; где лежат (`tmp/ai/**`). | Whether tool temp dirs may be created; who cleans; where they live (`tmp/ai/**`). |
 
 ## Артефакты консультаций / Consultation artifacts
-- RU: Сырые логи внешних инструментов складывать в `tmp/ai/consultation_runs/`, обработанные контексты/выжимки — в `tmp/ai/assistant_contexts/` (без секретов).
-  EN: Store raw external-tool logs under `tmp/ai/consultation_runs/` and processed contexts/summaries under `tmp/ai/assistant_contexts/` (no secrets).
+- RU: Храните материалы консультации в `tmp/ai/`. Передайте следующему ассистенту выводы, путь к каталогу запуска и ссылки на ответы. Не включайте секреты.
+  EN: Keep consultation artifacts under `tmp/ai/`. Give the next assistant the conclusions, the run directory path and links to the answers. Do not include secrets.

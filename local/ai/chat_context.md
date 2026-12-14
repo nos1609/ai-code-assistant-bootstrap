@@ -55,11 +55,11 @@
 - **RU:**
   - Минимизировать ручной ввод: делю инструкции на короткие команды.
   - После каждой консультации обновляю `local/ai/session_history.md`, а при закрытии — `local/ai/session_summaries/<YYYYMMDDTHHMMSSZ>.md` с чек-листом `[summary][history][path][reminder][tmp cleanup]`.
-  - Многоагентные консультации: запускаю минимум `<N>` ассистентов через `local/ai/scripts/consult.py execute -a ...`, затем `process`.
+  - Перед консультацией согласую участников и материалы, которые им можно передать. Для запуска использую скилл `consult-runner`.
 - **EN:**
   - Keep commands short for manual entry.
   - Update `local/ai/session_history.md` after each consultation; on closure create `local/ai/session_summaries/<YYYYMMDDTHHMMSSZ>.md` and tick the checklist `[summary][history][path][reminder][tmp cleanup]`.
-  - Multi-assistant workflow: run at least `<N>` assistants via `local/ai/scripts/consult.py execute -a ...`, then `process`.
+  - Agree on the participants and the materials they may receive before running the `consult-runner` skill.
 
 ## Хронология текущей сессии / Session request log
 1. `<Добавляйте ключевые события: чтение инструкций, запуски скриптов, проверки.>`

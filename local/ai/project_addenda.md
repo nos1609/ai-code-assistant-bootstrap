@@ -44,12 +44,15 @@
 - **RU:** Для недоступного, небезопасного или отслеживаемого Git основного журнала используем только временный резервный путь `tmp/ai/<assistant>/requests.log`.
 
   **EN:** When the primary log is unavailable, unsafe, or tracked by Git, use only the temporary `tmp/ai/<assistant>/requests.log` fallback.
-- **RU:** После консультаций (`codex exec --json`, `gemini`, `qwen`, `copilot`, `claude`) прогоняем логи через `<consult_trim_script>`, складываем результаты в `tmp/ai/assistant_contexts/logs/<cli>/` и вложения в `tmp/ai/assistant_contexts/attachments/<cli>/`. Ссылки добавляем в ответы и `local/ai/session_history.md`.
+- **RU:** Укажите, каких консультантов можно привлекать и какие материалы проекта им разрешено передавать.
 
-  **EN:** Post-process consultations via `<consult_trim_script>`, storing outputs under `tmp/ai/assistant_contexts/logs/<cli>/` and attachments under `tmp/ai/assistant_contexts/attachments/<cli>/`; reference them in replies and `local/ai/session_history.md`.
-- **RU:** При отсутствии Python или необходимых зависимостей используем fallback: текстовый отчёт в `tmp/ai/assistant_contexts/text/<cli>/<YYYYMMDDTHHMMSSZ>.txt` и пометка в истории.
+  **EN:** Specify which advisors may participate and which project materials they may receive.
+- **RU:** После консультации укажите ссылки на сохранённые ответы в отчёте и в `local/ai/session_history.md`.
 
-  **EN:** If Python or required dependencies are unavailable, fall back to plain-text reports in `tmp/ai/assistant_contexts/text/<cli>/<YYYYMMDDTHHMMSSZ>.txt` and note the limitation in the history.
+  **EN:** After a consultation, link the saved answers in the report and in `local/ai/session_history.md`.
+- **RU:** Если консультация недоступна, укажите причину в истории сессии.
+
+  **EN:** If the consultation cannot run, record the reason in the session history.
 - **RU:** Обязательные проверки перед релизами (`{{MANDATORY_CHECKS}}`) опишите здесь: например, `./local/ai/scripts/bootstrap_check.sh`, `bash -n <script>`, `shellcheck -x <script>`, `<project linters/tests>`.
 
   **EN:** List mandatory pre-release checks (`{{MANDATORY_CHECKS}}`) such as `./local/ai/scripts/bootstrap_check.sh`, `bash -n <script>`, `shellcheck -x <script>`, `<project linters/tests>`.

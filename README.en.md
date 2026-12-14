@@ -49,7 +49,7 @@ The ai-code-assistant-bootstrap pack includes:
 - [README_snippet.md](README_snippet.md) — source of the HTML comment in case you need to re-use it.
 - [local/ai/scripts/init.sh](local/ai/scripts/init.sh) — helper script that prepares symlinks and applies the canonical mutable-local-state list to `.git/info/exclude`; it also refreshes `local/ai/bootstrap.ready` (first line `true`, followed only by list entries).
 - [local/ai/scripts/bootstrap_check.sh](local/ai/scripts/bootstrap_check.sh) / [local/ai/scripts/bootstrap_check.ps1](local/ai/scripts/bootstrap_check.ps1) provide mandatory validation of README, exact link targets, `.git/info/exclude`, and JSONL logs.
-- `local/ai/scripts/` — project utilities (e.g., open-item collector, consultation orchestrator, log trimming); see script headers for usage.
+- [collect_open_items.py](local/ai/scripts/collect_open_items.py) collects open items from session summaries.
 - `local/ai/<assistant>/sessions.log` and `local/ai/<assistant>/requests.log` are mandatory JSONL logs for every assistant (`gemini`, `qwen`, `codex`, `copilot`, `claude`).
 - [local/ai/session_history.md](local/ai/session_history.md) and `local/ai/session_summaries/` — living log and structured hand-off notes shared by all assistants.
 - `local/ai/gemini`, `local/ai/qwen`, `local/ai/codex`, `local/ai/copilot`, and `local/ai/claude` contain sample entries for a consistent log schema.
@@ -59,10 +59,7 @@ The ai-code-assistant-bootstrap pack includes:
 - **`local/ai/project_addenda.md`.** Fill in the environment matrix (OS, privileges, tooling), allow/deny rules, authentication policy without secret values, and logging policy. Use placeholders when details are unknown, but keep the bilingual sections intact.
 - **`local/ai/chat_context.md`.** Record the working language and gender, quick environment profile, “Resolved contradictions,” the session-summary checklist, and logging reminders. This is the first file every assistant reads.
 - **Assistant logs.** Use `session_id`, `started_at`, `assistant`, `language`, `gender`, and `logging_precision` in `sessions.log`; use `timestamp`, `request_id`, `assistant`, `summary`, `tools`, and `status` in `requests.log`. Use ISO 8601 UTC timestamps.
-- **Multi-assistant workflow.** Use project scripts under `local/ai/scripts/` (document parameters in addenda); keep raw logs in `tmp/ai/consultation_runs/` and processed artifacts in `tmp/ai/assistant_contexts/`.
-  Example run:
-  `python local/ai/scripts/consult.py execute -a claude,gemini,qwen,codex,copilot -p "Review the changes and highlight risks"`
-  `python local/ai/scripts/consult.py process <run_id>`
+- **Consultations.** Agree on the participants and the materials they may receive. Run the installed `consult-runner` skill from the target repository root. Record the conclusions and links to the answers in `local/ai/session_history.md`.
 - **Bootstrap procedure.** Once README, symlinks, and logs are in place, run `local/ai/scripts/bootstrap_check.sh`/`.ps1` and record the outcome inside `local/ai/chat_context.md` and `local/ai/session_history.md` so the next assistant knows the readiness state.
 
 > ⚠️ **Windows PowerShell:** if execution policy blocks `.ps1`, relax it for the current session only:
