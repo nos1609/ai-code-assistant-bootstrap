@@ -762,6 +762,29 @@ function Get-TemplateExcludeLines([string]$TemplateRoot) {
     return $required
 }
 
+# Канонический список путей живёт только в секции EXCLUDE LIST шаблонного .gitignore.
+# Здесь gitignore-паттерны переводятся в git pathspec: ведущий '!' -> ':!',
+# хвостовой '/*' -> '/'. Остальные строки переносятся без изменений.
+# The canonical path list lives only in the template .gitignore EXCLUDE LIST block.
+# This converts gitignore patterns into git pathspecs: leading '!' -> ':!',
+# trailing '/*' -> '/'. Every other line is carried over unchanged.
+function ConvertTo-RuntimePathspec {
+    param([string[]]$Lines)
+    $specs = New-Object System.Collections.Generic.List[string]
+    foreach ($line in @($Lines)) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $value = $line.Trim()
+        if ($value.StartsWith('!')) {
+            $specs.Add(':!' + $value.Substring(1)) | Out-Null
+        } elseif ($value.Length -gt 2 -and $value.EndsWith('/*')) {
+            $specs.Add($value.Substring(0, $value.Length - 1)) | Out-Null
+        } else {
+            $specs.Add($value) | Out-Null
+        }
+    }
+    return $specs.ToArray()
+}
+
 function Ensure-ExcludeLines {
     param([string]$TargetRoot, [string[]]$Lines)
     $exclude = Get-GitPath $TargetRoot "info/exclude"
@@ -948,25 +971,14 @@ function Get-EnsureIfMissingFiles {
 }
 
 function Report-LocalOnlyTracked {
-    param([string]$TargetRoot)
+    param([string]$TargetRoot, [string[]]$Patterns)
     if (-not (Get-GitCommonDirectory $TargetRoot)) { return }
-    $patterns = @(
-        "AGENTS.override.md",
-        ".codex/",
-        "tmp/ai/",
-        "local/ai/bootstrap.ready",
-        "local/ai/chat_context.md",
-        "local/ai/project_addenda.md",
-        "local/ai/session_history.md",
-        "local/ai/session_summaries/",
-        ":!local/ai/session_summaries/README.md",
-        "local/ai/context_packs/",
-        "local/ai/ai-nest/",
-        "local/ai/*/requests.log",
-        "local/ai/*/sessions.log",
-        "local/ai/*/*.session"
-    )
-    $tracked = @(& git -C $TargetRoot ls-files -- $patterns 2>$null)
+    if ($null -eq $Patterns -or $Patterns.Count -eq 0) { return }
+    # На Unix PowerShell может раскрыть * по рабочему каталогу до запуска Git.
+    # Use Git's root prefix so PowerShell on Unix does not expand globs against the working directory.
+    $gitPatterns = $Patterns -replace '^(?!:)', ':(top)'
+    $tracked = @(& git -C $TargetRoot ls-files -- $gitPatterns 2>$null)
+    if ($LASTEXITCODE -ne 0) { throw "Could not check tracked runtime paths." }
     foreach ($path in $tracked) {
         if (-not [string]::IsNullOrWhiteSpace($path)) {
             Add-Operation "NEEDS_DECISION" "ReportLocalOnlyTracked" $path "Local-only/runtime path is tracked by git. Remove from index only after explicit user approval." $false
@@ -985,6 +997,10 @@ function Report-LegacyCredentialResidue {
 
 function Build-Plan {
     param([string]$TargetRoot, [string]$TemplateRoot)
+
+    # Проверь индекс до первой записи Apply. / Check the index before Apply writes to the target.
+    $templateExcludeLines = @(Get-TemplateExcludeLines $TemplateRoot)
+    Report-LocalOnlyTracked $TargetRoot (ConvertTo-RuntimePathspec $templateExcludeLines)
 
     $managedRoots = @(
         "README_snippet.md",
@@ -1006,7 +1022,7 @@ function Build-Plan {
         Ensure-ReadmeSnippet $TargetRoot $readme $snippet
     }
 
-    Ensure-ExcludeLines $TargetRoot (Get-TemplateExcludeLines $TemplateRoot)
+    Ensure-ExcludeLines $TargetRoot $templateExcludeLines
 
     foreach ($link in Get-InstructionLinks $TemplateRoot $IncludeClaude) {
         Ensure-InstructionLink $TargetRoot $link.Path $link.Target
@@ -1015,7 +1031,6 @@ function Build-Plan {
     Ensure-SkillDiscoveryLink $TargetRoot ".agents/skills/ai-bootstrap-converge" "../../skills/ai-bootstrap-converge"
     Ensure-SkillDiscoveryLink $TargetRoot ".claude/skills/ai-bootstrap-converge" "../../skills/ai-bootstrap-converge"
 
-    Report-LocalOnlyTracked $TargetRoot
     Report-LegacyCredentialResidue $TargetRoot
 }
 

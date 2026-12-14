@@ -90,7 +90,7 @@ target=$(cd "$target" && pwd -P)
 resolve_template() {
   [ -n "$template" ] || die "template is required; pass --template or set AI_BOOTSTRAP_TEMPLATE"
   if [ -d "$template" ]; then
-    (cd "$template" && pwd -P)
+    template_root=$(cd "$template" && pwd -P)
     return
   fi
   case "$template" in
@@ -111,10 +111,16 @@ resolve_template() {
   else
     git clone --depth 1 -- "$template" "$template_scratch" >/dev/null 2>&1 || die "git clone failed for template: $template"
   fi
-  printf '%s\n' "$template_scratch"
+  template_root="$template_scratch"
 }
 
-template_root=$(resolve_template)
+# RU: Без command substitution: $(resolve_template) выполняло бы функцию в
+#     subshell, и присвоенный там template_scratch не дожил бы до cleanup(),
+#     оставляя клон шаблона в TMPDIR после каждого запуска.
+# EN: No command substitution: $(resolve_template) would run in a subshell, so
+#     template_scratch would never reach cleanup() and every run with a git
+#     template would leak its clone into TMPDIR.
+resolve_template
 
 path_present() {
   [ -e "$1" ] || [ -L "$1" ]
@@ -849,6 +855,28 @@ exclude_lines() {
   } | awk '!seen[$0]++'
 }
 
+# Канонический список путей живёт только в секции EXCLUDE LIST шаблонного .gitignore.
+# Здесь gitignore-паттерны переводятся в git pathspec: ведущий '!' -> ':!',
+# хвостовой '/*' -> '/'. Остальные строки переносятся без изменений.
+# The canonical path list lives only in the template .gitignore EXCLUDE LIST block.
+# This converts gitignore patterns into git pathspecs: leading '!' -> ':!',
+# trailing '/*' -> '/'. Every other line is carried over unchanged.
+runtime_pathspecs() {
+  exclude_lines | awk '
+    $0 == "" { next }
+    {
+      line = $0
+      if (substr(line, 1, 1) == "!") {
+        print ":!" substr(line, 2)
+      } else if (length(line) > 2 && substr(line, length(line) - 1) == "/*") {
+        print substr(line, 1, length(line) - 1)
+      } else {
+        print line
+      }
+    }
+  '
+}
+
 legacy_scaffold_exclude_lines() {
   printf '%s\n' \
     '.gemini/' \
@@ -1054,23 +1082,21 @@ LINKS
 
 report_local_only_tracked() {
   [ -e "$target/.git" ] || return 0
-  git -C "$target" ls-files -- \
-    AGENTS.override.md \
-    .codex/ \
-    tmp/ai/ \
-    local/ai/bootstrap.ready \
-    local/ai/chat_context.md \
-    local/ai/project_addenda.md \
-    local/ai/session_history.md \
-    local/ai/session_summaries/ \
-    ':!local/ai/session_summaries/README.md' \
-    local/ai/context_packs/ \
-    local/ai/ai-nest/ \
-    'local/ai/*/requests.log' \
-    'local/ai/*/sessions.log' \
-    'local/ai/*/*.session' 2>/dev/null | while IFS= read -r path; do
-      [ -n "$path" ] && emit "NEEDS_DECISION" "ReportLocalOnlyTracked" "$path" "false" "Local-only/runtime path is tracked by git. Remove from index only after explicit user approval."
-    done
+  # Позиционные параметры функции — единственный POSIX-способ собрать список pathspec.
+  # Function positional parameters are the only POSIX way to build a pathspec list.
+  set --
+  while IFS= read -r _spec; do
+    [ -n "$_spec" ] || continue
+    set -- "$@" "$_spec"
+  done <<PATHSPECS
+$(runtime_pathspecs)
+PATHSPECS
+  [ "$#" -gt 0 ] || return 0
+  _tracked=$(git -C "$target" ls-files -- "$@" 2>/dev/null) || die "Could not check tracked runtime paths."
+  [ -n "$_tracked" ] || return 0
+  printf '%s\n' "$_tracked" | while IFS= read -r path; do
+    emit "NEEDS_DECISION" "ReportLocalOnlyTracked" "$path" "false" "Local-only/runtime path is tracked by git. Remove from index only after explicit user approval."
+  done
 }
 
 report_legacy_credential_residue() {
@@ -1079,6 +1105,8 @@ report_legacy_credential_residue() {
   fi
 }
 
+# Проверь индекс до первой записи Apply. / Check the index before Apply writes to the target.
+report_local_only_tracked
 snippet_tmp=$(mktemp "${TMPDIR:-/tmp}/ai-bootstrap-snippet.XXXXXX")
 readme_snippet > "$snippet_tmp"
 
@@ -1094,7 +1122,6 @@ instruction_links | while IFS="$(printf '\t')" read -r rel rel_target; do
 done
 ensure_skill_discovery_link ".agents/skills/ai-bootstrap-converge" "../../skills/ai-bootstrap-converge"
 ensure_skill_discovery_link ".claude/skills/ai-bootstrap-converge" "../../skills/ai-bootstrap-converge"
-report_local_only_tracked
 report_legacy_credential_residue
 
 if [ "$json" -eq 1 ]; then

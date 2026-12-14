@@ -79,23 +79,74 @@ function Get-TestProtocolSnippet {
     return ($lines -join "`n")
 }
 
+# Единственный источник истины — секция EXCLUDE LIST в .gitignore шаблона.
+# Тесты не дублируют список, иначе рассинхрон снова станет невидимым.
+# The single source of truth is the EXCLUDE LIST block in the template .gitignore.
+# The tests never mirror the list; a copy here would hide drift again.
 function Get-RequiredRuntimeExcludeLines {
-    return @(
-        '.codex/',
-        'AGENTS.override.md',
-        'local/ai/bootstrap.ready',
-        'local/ai/chat_context.md',
-        'local/ai/project_addenda.md',
-        'local/ai/session_history.md',
-        'local/ai/context_packs/',
-        'local/ai/session_summaries/*',
-        '!local/ai/session_summaries/README.md',
-        'local/ai/*/requests.log',
-        'local/ai/*/sessions.log',
-        'local/ai/*/*.session',
-        'local/ai/ai-nest/',
-        'tmp/ai/'
-    )
+    $gitignore = Join-Path $RepoRoot '.gitignore'
+    $lines = New-Object System.Collections.Generic.List[string]
+    $inside = $false
+    foreach ($line in Get-Content -LiteralPath $gitignore) {
+        if ($line -match 'BEGIN EXCLUDE LIST') { $inside = $true; continue }
+        if ($line -match 'END EXCLUDE LIST') { break }
+        if (-not $inside) { continue }
+        $clean = ($line -replace '^\s*#\s?', '').Trim()
+        if (-not [string]::IsNullOrWhiteSpace($clean)) { $lines.Add($clean) | Out-Null }
+    }
+    return $lines.ToArray()
+}
+
+# gitignore-паттерн -> git pathspec: ведущий '!' -> ':!', хвостовой '/*' -> '/'.
+# gitignore pattern -> git pathspec: leading '!' -> ':!', trailing '/*' -> '/'.
+function ConvertTo-TestRuntimePathspec {
+    param([string[]]$Lines)
+    $specs = New-Object System.Collections.Generic.List[string]
+    foreach ($line in @($Lines)) {
+        $value = ([string]$line).Trim()
+        if ([string]::IsNullOrWhiteSpace($value)) { continue }
+        if ($value.StartsWith('!')) {
+            $specs.Add(':!' + $value.Substring(1)) | Out-Null
+        } elseif ($value.Length -gt 2 -and $value.EndsWith('/*')) {
+            $specs.Add($value.Substring(0, $value.Length - 1)) | Out-Null
+        } else {
+            $specs.Add($value) | Out-Null
+        }
+    }
+    return $specs.ToArray()
+}
+
+# Конкретный файл-представитель для канонического паттерна.
+# A concrete sample file that the canonical pattern must match.
+function Get-RuntimeSamplePath {
+    param([string]$Pattern)
+    $value = ([string]$Pattern).Trim()
+    if ($value.StartsWith('!')) { return $value.Substring(1) }
+    if ($value.EndsWith('/')) { $value = $value + 'sample.txt' }
+    $value = $value -replace '\*\.', 'sample.'
+    $value = $value -replace '\*', 'sample'
+    return $value
+}
+
+# Достаёт список путей из блока скрипта (один токен на строку) без его выполнения.
+# Extracts a one-token-per-line path list from a script block without executing it.
+function Get-ScriptPathList {
+    param([string]$Text, [string]$BlockPattern, [string]$Label)
+    if ($Text -notmatch $BlockPattern) {
+        throw "Could not locate $Label; the runtime exclude parity test needs updating."
+    }
+    $tokens = New-Object System.Collections.Generic.List[string]
+    foreach ($raw in ($Matches[1] -split "`r?`n")) {
+        $line = $raw.Trim()
+        if ($line -eq '' -or $line.StartsWith('#')) { continue }
+        $line = $line -replace '\s*2>/dev/null.*$', ''
+        $line = $line -replace '\s*\\$', ''
+        $line = $line -replace ',$', ''
+        $line = $line.Trim().Trim("'")
+        if ($line -eq '' -or $line -eq '%s\n') { continue }
+        $tokens.Add($line) | Out-Null
+    }
+    return $tokens.ToArray()
 }
 
 function Set-RuntimeExcludeTemplateBlock {
@@ -2389,15 +2440,7 @@ old managed instructions
             $readmeText | Should -Not -Match 'populates `\.git/info/exclude` based on the list in `\.gitignore`|заполнения `\.git/info/exclude` по списку из `\.gitignore`'
         }
 
-        foreach ($script in @(
-            'local/ai/scripts/init.ps1',
-            'local/ai/scripts/init.sh',
-            'skills/ai-bootstrap-converge/scripts/converge.ps1',
-            'skills/ai-bootstrap-converge/scripts/converge.sh'
-        )) {
-            (Get-Content -Raw -LiteralPath (Join-Path $RepoRoot $script)) |
-                Should -Match ([regex]::Escape(':!local/ai/session_summaries/README.md'))
-        }
+        (Get-RequiredRuntimeExcludeLines) | Should -Contain '!local/ai/session_summaries/README.md'
         $convergeShell = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'skills/ai-bootstrap-converge/scripts/converge.sh')
         $convergeShell | Should -Not -Match 'rm -f "\$path"'
         $convergeShell | Should -Match 'ln -P "\$agent" "\$path"'
@@ -2835,6 +2878,234 @@ Describe 'linked worktree support' {
             if ($null -ne $shellCheck) { $shellCheck.ExitCode | Should -Be 0 }
         } finally {
             Remove-Item -LiteralPath $case -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+Describe 'Git index read failure' {
+    BeforeAll {
+        function Get-TargetSnapshot([string]$Root) {
+            Get-ChildItem -LiteralPath $Root -Recurse -Force | Sort-Object FullName | ForEach-Object {
+                $value = if ($_.LinkType) { $_.Target } elseif ($_.PSIsContainer) { 'directory' } else {
+                    (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+                }
+                "$($_.FullName):$value"
+            }
+        }
+    }
+
+    It 'rejects a corrupt index before <Runner> <Mode> can change the target' -ForEach @(
+        foreach ($runner in 'Shell', 'PowerShell') {
+            foreach ($mode in 'Init', 'Audit', 'Plan', 'Apply', 'Verify') {
+                @{ Runner = $runner; Mode = $mode }
+            }
+        }
+    ) {
+        if ($Runner -eq 'Shell') {
+            $shell = if ($Mode -eq 'Init') { Get-TestBash } else { Get-TestSh }
+            if (-not $shell) {
+                Set-ItResult -Skipped -Because 'The required shell is unavailable.'
+                return
+            }
+        }
+
+        $case = New-TestCaseRoot
+        $target = Join-Path $case 'target'
+        $template = Join-Path $case 'template'
+        $previousIndex = $env:GIT_INDEX_FILE
+        try {
+            if ($Mode -eq 'Init') {
+                New-InitFixture $target
+            } else {
+                New-TestTemplate $template
+                git -c init.defaultBranch=main init -q $target
+                $LASTEXITCODE | Should -Be 0
+            }
+            $before = @(Get-TargetSnapshot $target)
+            $env:GIT_INDEX_FILE = Join-Path $case 'invalid.index'
+            Set-Content -LiteralPath $env:GIT_INDEX_FILE -Value 'not a Git index' -Encoding ascii
+
+            $result = if ($Mode -eq 'Init') {
+                if ($Runner -eq 'Shell') { Invoke-InitShell $target } else { Invoke-InitPowerShell $target }
+            } elseif ($Runner -eq 'Shell') {
+                Invoke-ConvergeShell -Mode $Mode -Target $target -Template $template -Json
+            } else {
+                Invoke-ConvergePowerShell -Mode $Mode -Target $target -Template $template -Json
+            }
+
+            $result.ExitCode | Should -Not -Be 0
+            ($result.Output -join ' ') | Should -Match 'Could not check tracked runtime paths'
+            @(Get-TargetSnapshot $target) | Should -BeExactly $before
+        } finally {
+            $env:GIT_INDEX_FILE = $previousIndex
+            Remove-Item -LiteralPath $case -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+Describe 'runtime exclude list single source of truth' {
+    It 'keeps every runtime exclude list synchronised with the template .gitignore' {
+        $canonical = @(Get-RequiredRuntimeExcludeLines)
+        # Защита от молчаливого усечения самой секции EXCLUDE LIST.
+        # Guards against silent truncation of the EXCLUDE LIST block itself.
+        $canonical.Count | Should -BeGreaterThan 10
+        $canonicalPathspecs = @(ConvertTo-TestRuntimePathspec $canonical)
+
+        $initShellText = Get-Content -Raw -LiteralPath $InitShellScript
+        $initPowerShellText = Get-Content -Raw -LiteralPath $InitPowerShellScript
+
+        $shellExcludes = Get-ScriptPathList -Text $initShellText `
+            -BlockPattern '(?ms)^required_runtime_exclude_entries\(\)\s*\{[^\r\n]*\r?\n[^\r\n]*printf[^\r\n]*\r?\n(.*?)^\}' `
+            -Label 'required_runtime_exclude_entries() in init.sh'
+        $shellPathspecs = Get-ScriptPathList -Text $initShellText `
+            -BlockPattern '(?ms)^tracked_runtime=\$\(git ls-files --[^\r\n]*\r?\n(.*?)\s+2>/dev/null\)' `
+            -Label 'tracked_runtime in init.sh'
+        $powerShellExcludes = Get-ScriptPathList -Text $initPowerShellText `
+            -BlockPattern '(?ms)^function Get-ExcludePatterns \{\s*\r?\n\s*return @\(\r?\n(.*?)^\s*\)' `
+            -Label 'Get-ExcludePatterns in init.ps1'
+        $powerShellPathspecs = Get-ScriptPathList -Text $initPowerShellText `
+            -BlockPattern '(?ms)^\$runtimePatterns = @\(\r?\n(.*?)^\)' `
+            -Label '$runtimePatterns in init.ps1'
+
+        ($shellExcludes -join "`n") | Should -Be ($canonical -join "`n") `
+            -Because 'init.sh required_runtime_exclude_entries() must mirror the .gitignore EXCLUDE LIST block'
+        ($powerShellExcludes -join "`n") | Should -Be ($canonical -join "`n") `
+            -Because 'init.ps1 Get-ExcludePatterns must mirror the .gitignore EXCLUDE LIST block'
+        ($shellPathspecs -join "`n") | Should -Be ($canonicalPathspecs -join "`n") `
+            -Because 'init.sh tracked_runtime must mirror the .gitignore EXCLUDE LIST block as pathspecs'
+        ($powerShellPathspecs -join "`n") | Should -Be ($canonicalPathspecs -join "`n") `
+            -Because 'init.ps1 $runtimePatterns must mirror the .gitignore EXCLUDE LIST block as pathspecs'
+    }
+
+    It 'derives the convergence tracked-path pathspecs from the template instead of a local copy' {
+        $shellText = Get-Content -Raw -LiteralPath $ConvergeShellScript
+        $powerShellText = Get-Content -Raw -LiteralPath $ConvergeScript
+
+        $shellText | Should -Match '(?ms)^report_local_only_tracked\(\)\s*\{.*?runtime_pathspecs.*?^\}'
+        $powerShellText | Should -Match '(?ms)^function Report-LocalOnlyTracked \{\s*\r?\n\s*param\(\[string\]\$TargetRoot, \[string\[\]\]\$Patterns\)'
+
+        # Ни одна из функций отчёта не должна снова обзавестись собственным списком.
+        # Neither reporting function may grow its own copy of the list again.
+        if ($shellText -match '(?ms)^report_local_only_tracked\(\)\s*\{(.*?)^\}') {
+            $Matches[1] | Should -Not -Match 'local/ai/session_history\.md'
+        }
+        if ($powerShellText -match '(?ms)^function Report-LocalOnlyTracked \{(.*?)^\}') {
+            $Matches[1] | Should -Not -Match 'local/ai/session_history\.md'
+        }
+    }
+
+    It 'reports every canonical local-only path as tracked in both convergence scripts' {
+        $canonical = @(Get-RequiredRuntimeExcludeLines)
+        $negated = @($canonical | Where-Object { $_.StartsWith('!') } | ForEach-Object { Get-RuntimeSamplePath $_ })
+        $expected = @($canonical | Where-Object { -not $_.StartsWith('!') } | ForEach-Object { Get-RuntimeSamplePath $_ })
+
+        foreach ($runner in @('PowerShell', 'POSIX')) {
+            if ($runner -eq 'POSIX' -and -not (Get-TestSh)) { continue }
+            $case = New-TestCaseRoot
+            $template = Join-Path $case 'template'
+            $target = Join-Path $case 'target'
+            New-Item -ItemType Directory -Force -Path $template, $target | Out-Null
+            try {
+                New-TestTemplate $template
+                git -C $target -c init.defaultBranch=main init | Out-Null
+                foreach ($relative in @($expected + $negated)) {
+                    $full = Join-Path $target $relative
+                    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $full) | Out-Null
+                    Set-Content -LiteralPath $full -Value 'tracked runtime state' -Encoding utf8NoBOM
+                }
+                git -C $target add -A | Out-Null
+
+                # В шаблоне есть журнал codex, а в индексе цели журнал sample.
+                # The caller has a codex log, but Git must match the target's sample log.
+                Push-Location $template
+                try {
+                    $result = if ($runner -eq 'PowerShell') {
+                        Invoke-ConvergePowerShell -Mode Plan -Target $target -Template $template -Json
+                    } else {
+                        Invoke-ConvergeShell -Mode plan -Target $target -Template $template -Json
+                    }
+                } finally {
+                    Pop-Location
+                }
+                $result.ExitCode | Should -Be 0 -Because ($result.Output -join "`n")
+
+                $ops = ($result.Output -join "`n") | ConvertFrom-Json
+                $reported = @($ops | Where-Object { $_.Type -eq 'ReportLocalOnlyTracked' })
+                foreach ($relative in $expected) {
+                    $hit = @($reported | Where-Object { $_.Path -eq $relative })
+                    $hit.Count | Should -Be 1 -Because "$runner converge must flag tracked '$relative'"
+                    $hit[0].Status | Should -Be 'NEEDS_DECISION'
+                }
+                foreach ($relative in $negated) {
+                    @($reported | Where-Object { $_.Path -eq $relative }).Count | Should -Be 0 `
+                        -Because "$runner converge must not flag negated '$relative'"
+                }
+                ($reported | ForEach-Object { $_.Path } | Sort-Object) -join "`n" |
+                    Should -Be (($expected | Sort-Object) -join "`n") `
+                    -Because "$runner converge must flag exactly the canonical local-only paths"
+            } finally {
+                Remove-Item -LiteralPath $case -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    It 'detects an indexed log even when only a different log exists on disk' {
+        foreach ($runner in @('PowerShell', 'Bash')) {
+            if ($runner -eq 'Bash' -and -not (Get-TestBash)) { continue }
+            $case = New-TestCaseRoot
+            try {
+                New-InitFixture $case
+                $relative = 'local/ai/sample/requests.log'
+                $log = Join-Path $case $relative
+                New-Item -ItemType Directory -Path (Split-Path -Parent $log) | Out-Null
+                Set-Content -LiteralPath $log -Value 'tracked' -Encoding utf8NoBOM
+                git -C $case add -- $relative
+                $LASTEXITCODE | Should -Be 0
+                Rename-Item -LiteralPath (Split-Path -Parent $log) -NewName 'other'
+
+                $result = if ($runner -eq 'PowerShell') { Invoke-InitPowerShell $case } else { Invoke-InitShell $case }
+                $result.ExitCode | Should -Not -Be 0
+                ($result.Output -join "`n") | Should -Match ([regex]::Escape($relative))
+            } finally {
+                Remove-Item -LiteralPath $case -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    It 'refuses to init while any canonical local-only path is tracked' {
+        $canonical = @(Get-RequiredRuntimeExcludeLines)
+        $negated = @($canonical | Where-Object { $_.StartsWith('!') } | ForEach-Object { Get-RuntimeSamplePath $_ })
+        $expected = @($canonical | Where-Object { -not $_.StartsWith('!') } | ForEach-Object { Get-RuntimeSamplePath $_ })
+
+        foreach ($runner in @('PowerShell', 'Bash')) {
+            if ($runner -eq 'Bash' -and -not (Get-TestBash)) { continue }
+            $case = New-TestCaseRoot
+            $target = Join-Path $case 'target'
+            try {
+                New-InitFixture $target
+                foreach ($relative in @($expected + $negated)) {
+                    $full = Join-Path $target $relative
+                    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $full) | Out-Null
+                    Set-Content -LiteralPath $full -Value 'tracked runtime state' -Encoding utf8NoBOM
+                }
+                git -C $target add -A | Out-Null
+
+                $result = if ($runner -eq 'PowerShell') { Invoke-InitPowerShell $target } else { Invoke-InitShell $target }
+                $text = ($result.Output -join "`n")
+
+                $result.ExitCode | Should -Not -Be 0 -Because $text
+                $text | Should -Match 'tracked by Git'
+                foreach ($relative in $expected) {
+                    $text | Should -Match ([regex]::Escape($relative)) `
+                        -Because "$runner init must name tracked '$relative'"
+                }
+                foreach ($relative in $negated) {
+                    $text | Should -Not -Match ([regex]::Escape($relative)) `
+                        -Because "$runner init must not name negated '$relative'"
+                }
+            } finally {
+                Remove-Item -LiteralPath $case -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }

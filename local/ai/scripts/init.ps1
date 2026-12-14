@@ -235,10 +235,17 @@ if (-not (Test-PathInsideRoot $ignoreFile -Root $gitCommon)) {
     throw "Git exclude path or ancestor is a link or escapes the common Git directory."
 }
 
+# Тот же канонический список в синтаксисе git pathspec ('!' -> ':!', '/*' -> '/').
+# The same canonical list in git pathspec syntax ('!' -> ':!', '/*' -> '/').
 $runtimePatterns = @(
-    'AGENTS.override.md',
     '.codex/',
-    'tmp/ai/',
+    'AGENTS.override.md',
+    '.grok/',
+    '.zcode/',
+    '.mcp.json',
+    '.antigravity/',
+    '.agents/mcp_config.json',
+    '.gemini/mcp_config.json',
     'local/ai/bootstrap.ready',
     'local/ai/chat_context.md',
     'local/ai/project_addenda.md',
@@ -246,13 +253,18 @@ $runtimePatterns = @(
     'local/ai/context_packs/',
     'local/ai/session_summaries/',
     ':!local/ai/session_summaries/README.md',
-    'local/ai/ai-nest/',
     'local/ai/*/requests.log',
     'local/ai/*/sessions.log',
-    'local/ai/*/*.session'
+    'local/ai/*/*.session',
+    'local/ai/ai-nest/',
+    'tmp/ai/'
 )
-$trackedRuntime = @(& $git.Source -C $repoRoot ls-files -- $runtimePatterns 2>$null |
+# На Unix PowerShell может раскрыть * по рабочему каталогу до запуска Git.
+# Use Git's root prefix so PowerShell on Unix does not expand globs against the working directory.
+$gitPatterns = $runtimePatterns -replace '^(?!:)', ':(top)'
+$trackedRuntime = @(& $git.Source -C $repoRoot ls-files -- $gitPatterns 2>$null |
     Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+if ($LASTEXITCODE -ne 0) { throw "Could not check tracked runtime paths." }
 if ($trackedRuntime.Count -gt 0) {
     throw "Mutable runtime paths are tracked by Git; converge them out of the index before init: $($trackedRuntime -join ', ')"
 }
@@ -392,10 +404,24 @@ if ($linkFailures.Count -gt 0) {
     throw "Bootstrap could not create every required link; newly created links were rolled back."
 }
 
+# ВАЖНО: init выполняется в целевом репозитории, где .gitignore принадлежит проекту
+# и не обязан содержать секцию EXCLUDE LIST, поэтому список продублирован здесь.
+# Синхронность с секцией EXCLUDE LIST шаблонного .gitignore проверяется Pester-тестом
+# "keeps every runtime exclude list synchronised with the template .gitignore".
+# NOTE: init runs inside the target repository, whose .gitignore is project-owned and
+# need not carry the EXCLUDE LIST block, so the list is mirrored here. A Pester test
+# ("keeps every runtime exclude list synchronised with the template .gitignore")
+# enforces parity with the template .gitignore EXCLUDE LIST block.
 function Get-ExcludePatterns {
     return @(
         '.codex/',
         'AGENTS.override.md',
+        '.grok/',
+        '.zcode/',
+        '.mcp.json',
+        '.antigravity/',
+        '.agents/mcp_config.json',
+        '.gemini/mcp_config.json',
         'local/ai/bootstrap.ready',
         'local/ai/chat_context.md',
         'local/ai/project_addenda.md',

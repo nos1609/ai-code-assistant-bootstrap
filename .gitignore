@@ -5,6 +5,12 @@
 # BEGIN EXCLUDE LIST (for .git/info/exclude)
 # .codex/
 # AGENTS.override.md
+# .grok/
+# .zcode/
+# .mcp.json
+# .antigravity/
+# .agents/mcp_config.json
+# .gemini/mcp_config.json
 # local/ai/bootstrap.ready
 # local/ai/chat_context.md
 # local/ai/project_addenda.md

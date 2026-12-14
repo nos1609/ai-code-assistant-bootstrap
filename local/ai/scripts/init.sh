@@ -45,10 +45,24 @@ path_tree_is_safe() {
   path_tree_is_safe_under "$REPO_ROOT" "$1" "${2:-0}"
 }
 
+# ВАЖНО: init выполняется в целевом репозитории, где .gitignore принадлежит проекту
+# и не обязан содержать секцию EXCLUDE LIST, поэтому список продублирован здесь.
+# Синхронность с секцией EXCLUDE LIST шаблонного .gitignore проверяется Pester-тестом
+# "keeps every runtime exclude list synchronised with the template .gitignore".
+# NOTE: init runs inside the target repository, whose .gitignore is project-owned and
+# need not carry the EXCLUDE LIST block, so the list is mirrored here. A Pester test
+# ("keeps every runtime exclude list synchronised with the template .gitignore")
+# enforces parity with the template .gitignore EXCLUDE LIST block.
 required_runtime_exclude_entries() {
   printf '%s\n' \
     '.codex/' \
     'AGENTS.override.md' \
+    '.grok/' \
+    '.zcode/' \
+    '.mcp.json' \
+    '.antigravity/' \
+    '.agents/mcp_config.json' \
+    '.gemini/mcp_config.json' \
     'local/ai/bootstrap.ready' \
     'local/ai/chat_context.md' \
     'local/ai/project_addenda.md' \
@@ -192,10 +206,17 @@ if ! path_tree_is_safe_under "$GIT_COMMON" "$EXCLUDE_FILE"; then
   exit 1
 fi
 
+# Тот же канонический список в синтаксисе git pathspec ('!' -> ':!', '/*' -> '/').
+# The same canonical list in git pathspec syntax ('!' -> ':!', '/*' -> '/').
 tracked_runtime=$(git ls-files -- \
-  AGENTS.override.md \
   .codex/ \
-  tmp/ai/ \
+  AGENTS.override.md \
+  .grok/ \
+  .zcode/ \
+  .mcp.json \
+  .antigravity/ \
+  .agents/mcp_config.json \
+  .gemini/mcp_config.json \
   local/ai/bootstrap.ready \
   local/ai/chat_context.md \
   local/ai/project_addenda.md \
@@ -203,10 +224,14 @@ tracked_runtime=$(git ls-files -- \
   local/ai/context_packs/ \
   local/ai/session_summaries/ \
   ':!local/ai/session_summaries/README.md' \
-  local/ai/ai-nest/ \
   'local/ai/*/requests.log' \
   'local/ai/*/sessions.log' \
-  'local/ai/*/*.session' 2>/dev/null || true)
+  'local/ai/*/*.session' \
+  local/ai/ai-nest/ \
+  tmp/ai/ 2>/dev/null) || {
+  echo "ERROR: Could not check tracked runtime paths." >&2
+  exit 1
+}
 if [[ -n "$tracked_runtime" ]]; then
   echo "ERROR: mutable runtime paths are tracked by Git; converge them out of the index before init:" >&2
   printf '%s\n' "$tracked_runtime" >&2
