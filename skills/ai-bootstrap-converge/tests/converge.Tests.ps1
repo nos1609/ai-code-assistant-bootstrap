@@ -346,6 +346,107 @@ function Invoke-BootstrapCheckShell {
 }
 }
 
+Describe 'installed plugin source' {
+    It 'resolves <Source> for <Runner> from the loaded skill only' -ForEach @(
+        foreach ($runner in 'Shell', 'PowerShell') {
+            foreach ($source in 'Git', 'Claude', 'OtherOrigin', 'OtherPath', 'OtherVersion', 'Branch', 'Ambiguous', 'Unavailable', 'Environment', 'Explicit') {
+                @{ Runner = $runner; Source = $source }
+            }
+        }
+    ) {
+        $sh = Get-TestSh
+        if ($Runner -eq 'Shell' -and -not $sh) {
+            Set-ItResult -Skipped -Because 'The required shell is unavailable.'
+            return
+        }
+        $case = New-TestCaseRoot
+        $upstream = Join-Path $case 'upstream'
+        $target = Join-Path $case 'target project'
+        $name = 'ai-code-assistant-bootstrap-by-nos1609'
+        $plugin = Join-Path $case "plugins/cache/nos1609-skills/$name/1.2.3"
+        $url = 'https://github.com/nos1609/ai-code-assistant-bootstrap.git'
+        $previousTemplate = $env:AI_BOOTSTRAP_TEMPLATE
+        $previousConfig = $env:GIT_CONFIG_GLOBAL
+        $previousProtocol = $env:GIT_ALLOW_PROTOCOL
+        try {
+            $env:AI_BOOTSTRAP_TEMPLATE = $null
+            $env:GIT_CONFIG_GLOBAL = Join-Path $case 'gitconfig'
+            $env:GIT_ALLOW_PROTOCOL = 'file'
+            New-Item -ItemType Directory -Path $target -Force | Out-Null
+            New-TestTemplate $upstream
+            $marker = Join-Path $upstream 'local/ai/agents/installed.md'
+            Set-Content -LiteralPath $marker -Value 'pinned'
+            git init -q -b main $upstream
+            git -C $upstream add -f .
+            git -C $upstream -c user.name=Fixture -c user.email=test@example.invalid commit -qm installed
+            $LASTEXITCODE | Should -Be 0
+            $pin = git -C $upstream rev-parse HEAD
+            $localUrl = [uri]::new($upstream, [UriKind]::Absolute).AbsoluteUri
+            git config --file $env:GIT_CONFIG_GLOBAL "url.$localUrl.insteadOf" $url
+            $LASTEXITCODE | Should -Be 0
+            if ($Source -in 'Git', 'OtherOrigin') {
+                git clone -q --no-checkout -- $url $plugin
+                $LASTEXITCODE | Should -Be 0
+                git -C $plugin rev-parse HEAD | Should -BeExactly $pin
+                if ($Source -eq 'OtherOrigin') { git -C $plugin remote set-url origin $upstream }
+            }
+            Move-Item -LiteralPath $marker -Destination (Join-Path $upstream 'local/ai/agents/newer.md')
+            git -C $upstream add -f .
+            git -C $upstream -c user.name=Fixture -c user.email=test@example.invalid commit -qm newer
+            $LASTEXITCODE | Should -Be 0
+            $newer = git -C $upstream rev-parse HEAD
+            New-Item -ItemType Directory -Path "$plugin/.claude-plugin", "$plugin/skills" -Force | Out-Null
+            @{ name = $name; version = '1.2.3' } | ConvertTo-Json |
+                Set-Content -LiteralPath "$plugin/.claude-plugin/plugin.json" -Encoding utf8NoBOM
+            Copy-Item -LiteralPath $SkillRoot -Destination "$plugin/skills" -Recurse
+            if ($Source -in 'Claude', 'OtherPath', 'OtherVersion', 'Branch', 'Ambiguous', 'Unavailable') {
+                $entries = @(@{ installPath = "$plugin-other"; version = '1.2.3'; gitCommitSha = $newer })
+                if ($Source -ne 'OtherPath') {
+                    $entries += @{ installPath = $plugin; version = '1.2.3'; gitCommitSha = $pin }
+                }
+                if ($Source -eq 'OtherVersion') { $entries[1].version = '0.1.0' }
+                if ($Source -eq 'Branch') { $entries[1].gitCommitSha = 'main' }
+                if ($Source -eq 'Ambiguous') { $entries[0].installPath = $plugin }
+                if ($Source -eq 'Unavailable') { $entries[1].gitCommitSha = 'a' * 40 }
+                @{ plugins = @{ "$name@nos1609-skills" = $entries } } | ConvertTo-Json -Depth 5 |
+                    Set-Content -LiteralPath "$case/plugins/installed_plugins.json" -Encoding utf8NoBOM
+            }
+            $options = @()
+            if ($Source -eq 'Environment') { $env:AI_BOOTSTRAP_TEMPLATE = $upstream }
+            if ($Source -eq 'Explicit') {
+                $env:AI_BOOTSTRAP_TEMPLATE = 'invalid'
+                $options = @('-Template', $upstream)
+            }
+            $scripts = "$plugin/skills/ai-bootstrap-converge/scripts"
+            if ($Runner -eq 'Shell') {
+                $output = & $sh (Convert-ToShPath $sh "$scripts/converge.sh") -Mode Plan -Target (Convert-ToShPath $sh $target) @options -Json 2>&1
+            } else {
+                $output = & pwsh -NoProfile -File "$scripts/converge.ps1" -Mode Plan -Target $target @options -Json 2>&1
+            }
+            $code = $LASTEXITCODE
+            @(Get-ChildItem -LiteralPath $target -Force).Count | Should -Be 0
+            if ($Source -in 'OtherOrigin', 'OtherPath', 'OtherVersion', 'Branch', 'Ambiguous', 'Unavailable') {
+                $code | Should -Not -Be 0
+                ($output -join ' ') | Should -Match 'AI_BOOTSTRAP_TEMPLATE'
+            } else {
+                $code | Should -Be 0 -Because ($output -join ' ')
+                $paths = ($output | ConvertFrom-Json).Path -replace '\\', '/'
+                if ($Source -in 'Explicit', 'Environment') {
+                    $paths | Should -Contain 'local/ai/agents/newer.md'
+                } else {
+                    $paths | Should -Contain 'local/ai/agents/installed.md'
+                    $paths | Should -Not -Contain 'local/ai/agents/newer.md'
+                }
+            }
+        } finally {
+            $env:AI_BOOTSTRAP_TEMPLATE = $previousTemplate
+            $env:GIT_CONFIG_GLOBAL = $previousConfig
+            $env:GIT_ALLOW_PROTOCOL = $previousProtocol
+            Remove-Item -LiteralPath $case -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 Describe 'ai-bootstrap-converge converge.ps1' {
     It 'plans missing framework files without writing in Plan mode' {
         $case = New-TestCaseRoot

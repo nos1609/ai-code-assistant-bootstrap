@@ -15,7 +15,8 @@ agents_end_marker='<!-- AI AGENT INSTRUCTIONS END -->'
 
 usage() {
   cat <<'USAGE'
-Usage: converge.sh --mode audit|plan|apply|verify --target <repo> --template <template-path-or-git-url> [--source-ref <ref>] [--include-claude] [--force-managed-exact] [--json]
+Usage: converge.sh --mode audit|plan|apply|verify --target <repo> [--template <template-path-or-git-url>] [--source-ref <ref>] [--include-claude] [--force-managed-exact] [--json]
+Template: --template, then AI_BOOTSTRAP_TEMPLATE, then the installed Bootstrap plugin's Git commit.
 USAGE
 }
 
@@ -87,9 +88,67 @@ done
 [ -d "$target" ] || die "target path does not exist: $target"
 target=$(cd "$target" && pwd -P)
 
+# RU: Привязываем ревизию к загруженному скиллу, а не к Git-репозиторию цели.
+# EN: Bind the revision to the loaded skill, never to the target repository.
+installed_plugin_sha() {
+  plugin=$(CDPATH='' cd -P "$(dirname "$0")/../../.." && pwd -P) || return 1
+  [ -f "$plugin/.claude-plugin/plugin.json" ] || return 1
+  if [ -d "$plugin/.git" ] && [ ! -L "$plugin/.git" ]; then
+    origin=$(git --git-dir="$plugin/.git" config --local --no-includes --get-all remote.origin.url) || return 1
+    case ${origin%.git} in
+      "https://github.com/$repository"|"git@github.com:$repository"|"ssh://git@github.com/$repository") ;;
+      *) return 1 ;;
+    esac
+    git --git-dir="$plugin/.git" rev-parse --verify 'HEAD^{commit}' 2>/dev/null
+    return
+  fi
+
+  # RU: В кэше Claude нет .git. Принимаем только запись этой установки.
+  # EN: The Claude cache lacks .git. Accept only this installation's record.
+  [ ! -e "$plugin/.git" ] && [ ! -L "$plugin/.git" ] || return 1
+  case ${plugin%/*} in
+    */cache/nos1609-skills/ai-code-assistant-bootstrap-by-nos1609) ;;
+    *) return 1 ;;
+  esac
+  parser=$(command -v python3 || command -v python) || return 1
+  "$parser" -I -B - "$plugin" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+name = "ai-code-assistant-bootstrap-by-nos1609"
+try:
+    manifest = json.loads((root / ".claude-plugin/plugin.json").read_bytes())
+    registry = json.loads((root.parents[3] / "installed_plugins.json").read_bytes())
+    entries = registry["plugins"][name + "@nos1609-skills"]
+    pins = {entry["gitCommitSha"] for entry in entries
+            if Path(entry["installPath"]) == root and entry["version"] == manifest["version"]}
+    if manifest["name"] != name or not manifest["version"] or len(pins) != 1:
+        sys.exit(1)
+    pin = pins.pop()
+    if not isinstance(pin, str) or len(pin) != 40:
+        sys.exit(1)
+    print(pin)
+except (KeyError, OSError, TypeError, ValueError):
+    sys.exit(1)
+PY
+}
+
 resolve_template() {
-  [ -n "$template" ] || die "template is required; pass --template or set AI_BOOTSTRAP_TEMPLATE"
-  if [ -d "$template" ]; then
+  pin=""
+  if [ -z "$template" ]; then
+    repository=nos1609/ai-code-assistant-bootstrap
+    hint="pass --template or set AI_BOOTSTRAP_TEMPLATE"
+    [ -z "${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_INDEX_FILE:-}${GIT_COMMON_DIR:-}${GIT_OBJECT_DIRECTORY:-}" ] ||
+      die "Git path overrides prevent automatic template selection; $hint"
+    pin=$(installed_plugin_sha) || die "cannot identify the installed Bootstrap plugin and commit; $hint"
+    case "$pin" in ''|*[!0-9a-f]*) die "invalid installed plugin SHA; $hint" ;; esac
+    [ "${#pin}" -eq 40 ] || die "invalid installed plugin SHA; $hint"
+    template="https://github.com/$repository.git"
+    source_ref=${source_ref:-$pin}
+    if [ "$json" -eq 0 ]; then printf 'Template: %s @ %s\n' "$template" "$source_ref" >&2; fi
+  elif [ -d "$template" ]; then
     template_root=$(cd "$template" && pwd -P)
     return
   fi
@@ -101,7 +160,14 @@ resolve_template() {
   esac
   command -v git >/dev/null 2>&1 || die "template is not a directory and git is unavailable"
   template_scratch=$(mktemp -d "${TMPDIR:-/tmp}/ai-bootstrap-template.XXXXXX")
-  if [ -n "$source_ref" ]; then
+  if [ -n "$pin" ] && [ "$source_ref" = "$pin" ]; then
+    if ! git -C "$template_scratch" init -q ||
+      ! git -C "$template_scratch" fetch -q --no-tags --depth 1 "$template" "$pin" ||
+      [ "$(git -C "$template_scratch" rev-parse --verify 'FETCH_HEAD^{commit}')" != "$pin" ] ||
+      ! git -C "$template_scratch" checkout -q --detach FETCH_HEAD; then
+      die "cannot retrieve installed Bootstrap commit $pin; $hint"
+    fi
+  elif [ -n "$source_ref" ]; then
     if ! git clone --depth 1 --branch "$source_ref" -- "$template" "$template_scratch" >/dev/null 2>&1; then
       rm -rf "$template_scratch"
       template_scratch=$(mktemp -d "${TMPDIR:-/tmp}/ai-bootstrap-template.XXXXXX")

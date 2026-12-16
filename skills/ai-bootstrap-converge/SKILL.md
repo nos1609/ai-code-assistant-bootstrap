@@ -9,8 +9,7 @@ The scaffold is mandatory. Do not ask whether to install it. Never copy a templa
 
 ## Workflow
 
-1. Set `$target` to the target repository and `$template` to the template directory or Git URL. Use absolute local paths.
-   If no source was specified, use `AI_BOOTSTRAP_TEMPLATE` or ask for the missing source and ref.
+1. Set `$target` to the repository. Set `$template` only for an explicit directory or Git URL. Use absolute local paths.
 2. Read [file policy](references/file-policy.md) before classifying files. Use the [workflow](references/workflow.md) section for the requested mode.
 3. Use `Audit` to inspect drift and `Plan` to preview changes. Both are read-only.
 4. For installation or update, run `Audit`, review `Plan`, then run `Apply`. Follow every `Apply` with `Verify`, even after partial changes.
@@ -20,14 +19,20 @@ The scaffold is mandatory. Do not ask whether to install it. Never copy a templa
 
 Set `$skillFile` (pwsh) or `$skill_file` (POSIX) to the absolute path of the **loaded** `SKILL.md`.
 Run only the adjacent bundled script. Stop if unavailable. Never search the working directory, target or template for another copy.
-Replace `Audit` with the selected mode. For Git sources, pass the requested ref with `-SourceRef` or `--source-ref`.
+Replace `Audit` with the selected mode. Override Git refs with `-SourceRef` or `--source-ref` only on request.
+
+Source priority: `$template`, then `AI_BOOTSTRAP_TEMPLATE`. If neither is set, the script fetches the installed commit
+from GitHub using the plugin's verified origin and HEAD or the matching Claude record (Python 3 on POSIX).
+Report the URL and SHA. Keep them fixed through Verify. If resolution fails, ask for a source and ref.
+Never substitute the cache or `main`.
 
 ```powershell
-if (!$target -or !$template) { throw 'Set target and template' }
+if (!$target) { throw 'Set target' }
 if (!$skillFile -or ![IO.Path]::IsPathFullyQualified($skillFile)) { throw 'Expected absolute SKILL.md path' }
 if ([IO.Path]::GetFileName($skillFile) -cne 'SKILL.md' -or ![IO.File]::Exists($skillFile)) { throw 'Missing SKILL.md' }
 $skill = Split-Path -LiteralPath $skillFile
-& pwsh -NoProfile -File "$skill/scripts/converge.ps1" -Mode Audit -Target $target -Template $template
+$sourceArgs = if (Get-Variable template -ValueOnly -ErrorAction SilentlyContinue) { '-Template', $template }
+& pwsh -NoProfile -File "$skill/scripts/converge.ps1" -Mode Audit -Target $target @sourceArgs
 if ($LASTEXITCODE) { throw "Converge exited with $LASTEXITCODE" }
 ```
 
@@ -37,7 +42,7 @@ case ${skill_file-} in
   *) echo 'Expected absolute SKILL.md path' >&2; exit 1 ;;
 esac
 [ -f "$skill_file" ] || { echo 'Missing SKILL.md' >&2; exit 1; }
-sh "$skill/scripts/converge.sh" --mode audit --target "${target:?Set target}" --template "${template:?Set template}"
+sh "$skill/scripts/converge.sh" --mode audit --target "${target:?Set target}" ${template:+--template "$template"}
 ```
 
 ## Safeguards

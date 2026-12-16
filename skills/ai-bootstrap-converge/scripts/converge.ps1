@@ -387,14 +387,62 @@ function Copy-FileExact([string]$Source, [string]$Destination) {
     }
 }
 
+function Get-InstalledPluginSha {
+    param([string]$Repository)
+
+    # RU: Не ищем Git-репозиторий выше каталога загруженного плагина.
+    # EN: Never search for a Git repository above the loaded plugin root.
+    $skill = Get-Item -LiteralPath (Split-Path -Parent $PSScriptRoot) -Force
+    if ($skill.LinkType) { $skill = $skill.ResolveLinkTarget($true) }
+    $plugin = $skill.Parent.Parent
+    $manifestPath = Join-Path $plugin.FullName '.claude-plugin/plugin.json'
+    if (-not [IO.File]::Exists($manifestPath)) { return }
+    $gitDir = Join-Path $plugin.FullName '.git'
+    $metadata = Get-Item -LiteralPath $gitDir -Force -ErrorAction SilentlyContinue
+    if ($metadata) {
+        if (-not $metadata.PSIsContainer -or $metadata.LinkType) { return }
+        $origin = @(git "--git-dir=$gitDir" config --local --no-includes --get-all remote.origin.url)
+        if ($LASTEXITCODE -ne 0 -or $origin.Count -ne 1 -or
+            ($origin[0] -creplace '\.git\z', '') -cnotin @(
+                "https://github.com/$Repository", "git@github.com:$Repository", "ssh://git@github.com/$Repository"
+            )) { return }
+        $sha = git "--git-dir=$gitDir" rev-parse --verify 'HEAD^{commit}' 2>$null
+        if ($LASTEXITCODE -eq 0) { return $sha }
+        return
+    }
+
+    # RU: В кэше Claude нет .git. Принимаем только запись этой установки.
+    # EN: The Claude cache lacks .git. Accept only this installation's record.
+    $name = 'ai-code-assistant-bootstrap-by-nos1609'
+    $cache = $plugin.Parent.Parent.Parent
+    if ($plugin.Parent.Name -cne $name -or $plugin.Parent.Parent.Name -cne 'nos1609-skills' -or $cache.Name -cne 'cache') { return }
+    $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
+    if ($manifest.name -cne $name -or -not $manifest.version) { return }
+    $registry = Get-Content -Raw -LiteralPath (Join-Path $cache.Parent.FullName 'installed_plugins.json') | ConvertFrom-Json
+    $pins = @($registry.plugins."$name@nos1609-skills" | Where-Object {
+        $_.installPath -ceq $plugin.FullName -and $_.version -ceq $manifest.version
+    } | Select-Object -ExpandProperty gitCommitSha -Unique)
+    if ($pins.Count -eq 1) { return $pins[0] }
+}
+
 function Resolve-TemplateRoot {
     param([string]$TemplateValue, [string]$Ref)
 
+    $pin = $null
     if ([string]::IsNullOrWhiteSpace($TemplateValue)) {
-        throw "Template is required. Pass -Template or set AI_BOOTSTRAP_TEMPLATE."
-    }
-
-    if (Test-Path -LiteralPath $TemplateValue -PathType Container) {
+        $repository = 'nos1609/ai-code-assistant-bootstrap'
+        $hint = 'Pass -Template or set AI_BOOTSTRAP_TEMPLATE.'
+        if ($env:GIT_DIR -or $env:GIT_WORK_TREE -or $env:GIT_INDEX_FILE -or $env:GIT_COMMON_DIR -or $env:GIT_OBJECT_DIRECTORY) {
+            throw "Git path overrides prevent automatic template selection. $hint"
+        }
+        try { $pin = Get-InstalledPluginSha $repository } catch { $pin = $null }
+        if ($pin -isnot [string] -or $pin -cnotmatch '^[0-9a-f]{40}\z') {
+            throw "Cannot identify the installed Bootstrap plugin and commit. $hint"
+        }
+        $TemplateValue = "https://github.com/$repository.git"
+        if ([string]::IsNullOrWhiteSpace($Ref)) { $Ref = $pin }
+        if (-not $Json) { [Console]::Error.WriteLine("Template: $TemplateValue @ $Ref") }
+    } elseif (Test-Path -LiteralPath $TemplateValue -PathType Container) {
         return [System.IO.Path]::GetFullPath((Resolve-Path -LiteralPath $TemplateValue).Path)
     }
 
@@ -414,7 +462,17 @@ function Resolve-TemplateRoot {
     New-Item -ItemType Directory -Force -Path $scratchRoot | Out-Null
     $script:TemplateScratch = $scratchRoot
 
-    if ([string]::IsNullOrWhiteSpace($Ref)) {
+    if ($pin -and $Ref -ceq $pin) {
+        $failure = "Cannot retrieve installed Bootstrap commit $pin. $hint"
+        git -C $scratchRoot init -q
+        if ($LASTEXITCODE -ne 0) { throw $failure }
+        git -C $scratchRoot fetch -q --no-tags --depth 1 $TemplateValue $pin
+        if ($LASTEXITCODE -ne 0) { throw $failure }
+        $fetched = git -C $scratchRoot rev-parse --verify 'FETCH_HEAD^{commit}'
+        if ($LASTEXITCODE -ne 0 -or $fetched -cne $pin) { throw $failure }
+        git -C $scratchRoot checkout -q --detach FETCH_HEAD
+        if ($LASTEXITCODE -ne 0) { throw $failure }
+    } elseif ([string]::IsNullOrWhiteSpace($Ref)) {
         & git clone --depth 1 -- $TemplateValue $scratchRoot | Out-Null
     } else {
         & git clone --depth 1 --branch $Ref -- $TemplateValue $scratchRoot | Out-Null
