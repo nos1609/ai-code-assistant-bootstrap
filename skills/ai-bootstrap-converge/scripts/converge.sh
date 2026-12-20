@@ -92,8 +92,11 @@ target=$(cd "$target" && pwd -P)
 # EN: Bind the revision to the loaded skill, never to the target repository.
 installed_plugin_sha() {
   plugin=$(CDPATH='' cd -P "$(dirname "$0")/../../.." && pwd -P) || return 1
-  [ -f "$plugin/.claude-plugin/plugin.json" ] || return 1
+  qwen="$plugin/.qwen-extension-install.json"
+  runtime="$plugin/runtime-package.json"
+  [ ! -L "$qwen" ] && [ ! -L "$runtime" ] || return 1
   if [ -d "$plugin/.git" ] && [ ! -L "$plugin/.git" ]; then
+    [ -f "$plugin/.claude-plugin/plugin.json" ] && [ ! -e "$qwen" ] && [ ! -e "$runtime" ] || return 1
     origin=$(git --git-dir="$plugin/.git" config --local --no-includes --get-all remote.origin.url) || return 1
     case ${origin%.git} in
       "https://github.com/$repository"|"git@github.com:$repository"|"ssh://git@github.com/$repository") ;;
@@ -103,30 +106,70 @@ installed_plugin_sha() {
     return
   fi
 
-  # RU: В кэше Claude нет .git. Принимаем только запись этой установки.
-  # EN: The Claude cache lacks .git. Accept only this installation's record.
+  # RU: Без .git требуем единственный источник ревизии для этой установки.
+  # EN: Without .git, require one source of revision metadata for this installation.
   [ ! -e "$plugin/.git" ] && [ ! -L "$plugin/.git" ] || return 1
-  case ${plugin%/*} in
-    */cache/nos1609-skills/ai-code-assistant-bootstrap-by-nos1609) ;;
-    *) return 1 ;;
-  esac
   parser=$(command -v python3 || command -v python) || return 1
-  "$parser" -I -B - "$plugin" <<'PY'
+  "$parser" -I -B - "$plugin" "$repository" <<'PY'
 import json
 import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
 name = "ai-code-assistant-bootstrap-by-nos1609"
-try:
-    manifest = json.loads((root / ".claude-plugin/plugin.json").read_bytes())
+url = "https://github.com/" + sys.argv[2]
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate metadata field")
+    return fields
+
+def record(path):
+    if path.is_symlink() or not path.is_file():
+        sys.exit(1)
+    return json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
+
+def installed_sha():
+    qwen = root / ".qwen-extension-install.json"
+    runtime = root / "runtime-package.json"
+    if qwen.exists() or runtime.exists():
+        if root.name != name or qwen.exists() == runtime.exists():
+            sys.exit(1)
+        if qwen.exists():
+            manifest = record(root / "qwen-extension.json")
+            data = record(qwen)
+            if data["type"] != "git":
+                sys.exit(1)
+            source, pin = data["source"], data["gitCommit"]
+        else:
+            manifest = record(root / "plugin.json")
+            data = record(runtime)
+            if (data["runtime"] != "antigravity" or data["name"] != name
+                    or data["version"] != manifest["version"]):
+                sys.exit(1)
+            source, pin = data["repository"], data["git_commit"]
+        if manifest["name"] != name or not isinstance(manifest["version"], str) or not manifest["version"]:
+            sys.exit(1)
+        if source not in (url, url + ".git"):
+            sys.exit(1)
+        if any(data.get(key, pin) != pin for key in ("gitCommit", "git_commit", "source_sha", "payload_sha")):
+            sys.exit(1)
+        return pin
+
+    if root.parent.parts[-3:] != ("cache", "nos1609-skills", name):
+        sys.exit(1)
+    manifest = record(root / ".claude-plugin/plugin.json")
     registry = json.loads((root.parents[3] / "installed_plugins.json").read_bytes())
     entries = registry["plugins"][name + "@nos1609-skills"]
     pins = {entry["gitCommitSha"] for entry in entries
             if Path(entry["installPath"]) == root and entry["version"] == manifest["version"]}
     if manifest["name"] != name or not manifest["version"] or len(pins) != 1:
         sys.exit(1)
-    pin = pins.pop()
+    return pins.pop()
+
+try:
+    pin = installed_sha()
     if not isinstance(pin, str) or len(pin) != 40:
         sys.exit(1)
     print(pin)

@@ -387,6 +387,24 @@ function Copy-FileExact([string]$Source, [string]$Destination) {
     }
 }
 
+function Read-PluginRecord([string]$Path) {
+    # RU: Не допускаем неоднозначные поля SHA. ConvertFrom-Json сохраняет последнее значение.
+    # EN: Reject duplicate SHA fields. ConvertFrom-Json keeps only the last value.
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.PSIsContainer -or $item.LinkType) { throw 'Invalid plugin record path.' }
+    $doc = [Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($Path), [Text.Json.JsonDocumentOptions]::new())
+    try {
+        $fields = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        foreach ($property in $doc.RootElement.EnumerateObject()) {
+            $value = if ($property.Value.ValueKind -eq [Text.Json.JsonValueKind]::String) { $property.Value.GetString() }
+            $fields.Add($property.Name, $value)
+        }
+        return $fields
+    } finally {
+        $doc.Dispose()
+    }
+}
+
 function Get-InstalledPluginSha {
     param([string]$Repository)
 
@@ -396,10 +414,12 @@ function Get-InstalledPluginSha {
     if ($skill.LinkType) { $skill = $skill.ResolveLinkTarget($true) }
     $plugin = $skill.Parent.Parent
     $manifestPath = Join-Path $plugin.FullName '.claude-plugin/plugin.json'
-    if (-not [IO.File]::Exists($manifestPath)) { return }
+    $qwen = Get-Item -LiteralPath (Join-Path $plugin.FullName '.qwen-extension-install.json') -Force -ErrorAction SilentlyContinue
+    $runtime = Get-Item -LiteralPath (Join-Path $plugin.FullName 'runtime-package.json') -Force -ErrorAction SilentlyContinue
     $gitDir = Join-Path $plugin.FullName '.git'
     $metadata = Get-Item -LiteralPath $gitDir -Force -ErrorAction SilentlyContinue
     if ($metadata) {
+        if ($qwen -or $runtime -or -not [IO.File]::Exists($manifestPath)) { return }
         if (-not $metadata.PSIsContainer -or $metadata.LinkType) { return }
         $origin = @(git "--git-dir=$gitDir" config --local --no-includes --get-all remote.origin.url)
         if ($LASTEXITCODE -ne 0 -or $origin.Count -ne 1 -or
@@ -411,9 +431,34 @@ function Get-InstalledPluginSha {
         return
     }
 
-    # RU: В кэше Claude нет .git. Принимаем только запись этой установки.
-    # EN: The Claude cache lacks .git. Accept only this installation's record.
+    # RU: Без .git требуем единственный источник ревизии для этой установки.
+    # EN: Without .git, require one source of revision metadata for this installation.
     $name = 'ai-code-assistant-bootstrap-by-nos1609'
+    if ($qwen -or $runtime) {
+        if ($plugin.Name -cne $name -or ($qwen -and $runtime)) { return }
+        if ($qwen) {
+            $manifest = Read-PluginRecord (Join-Path $plugin.FullName 'qwen-extension.json')
+            $data = Read-PluginRecord $qwen.FullName
+            if ($data['type'] -cne 'git') { return }
+            $source = $data['source']
+            $revision = $data['gitCommit']
+        } else {
+            $manifest = Read-PluginRecord (Join-Path $plugin.FullName 'plugin.json')
+            $data = Read-PluginRecord $runtime.FullName
+            if ($data['runtime'] -cne 'antigravity' -or $data['name'] -cne $name -or
+                $data['version'] -cne $manifest['version']) { return }
+            $source = $data['repository']
+            $revision = $data['git_commit']
+        }
+        if ($manifest['name'] -cne $name -or -not $manifest['version']) { return }
+        if ($source -cnotin @("https://github.com/$Repository", "https://github.com/$Repository.git")) { return }
+        foreach ($key in 'gitCommit', 'git_commit', 'source_sha', 'payload_sha') {
+            if ($data.ContainsKey($key) -and $data[$key] -cne $revision) { return }
+        }
+        return $revision
+    }
+
+    if (-not [IO.File]::Exists($manifestPath)) { return }
     $cache = $plugin.Parent.Parent.Parent
     if ($plugin.Parent.Name -cne $name -or $plugin.Parent.Parent.Name -cne 'nos1609-skills' -or $cache.Name -cne 'cache') { return }
     $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json

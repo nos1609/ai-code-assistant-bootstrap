@@ -349,7 +349,11 @@ function Invoke-BootstrapCheckShell {
 Describe 'installed plugin source' {
     It 'resolves <Source> for <Runner> from the loaded skill only' -ForEach @(
         foreach ($runner in 'Shell', 'PowerShell') {
-            foreach ($source in 'Git', 'Claude', 'OtherOrigin', 'OtherPath', 'OtherVersion', 'Branch', 'Ambiguous', 'Unavailable', 'Environment', 'Explicit') {
+            foreach ($source in @(
+                'Git', 'Claude', 'OtherOrigin', 'OtherPath', 'OtherVersion', 'Branch', 'Ambiguous', 'Unavailable', 'Environment', 'Explicit'
+                'Qwen', 'QwenForeign', 'QwenBranch', 'QwenDuplicate', 'QwenMixed'
+                'Agy', 'AgyForeign', 'AgyMissing', 'AgyConflict', 'AgyVersion'
+            )) {
                 @{ Runner = $runner; Source = $source }
             }
         }
@@ -364,6 +368,8 @@ Describe 'installed plugin source' {
         $target = Join-Path $case 'target project'
         $name = 'ai-code-assistant-bootstrap-by-nos1609'
         $plugin = Join-Path $case "plugins/cache/nos1609-skills/$name/1.2.3"
+        if ($Source -like 'Qwen*') { $plugin = Join-Path $case ".qwen/extensions/$name" }
+        if ($Source -like 'Agy*') { $plugin = Join-Path $case ".gemini/config/plugins/$name" }
         $url = 'https://github.com/nos1609/ai-code-assistant-bootstrap.git'
         $previousTemplate = $env:AI_BOOTSTRAP_TEMPLATE
         $previousConfig = $env:GIT_CONFIG_GLOBAL
@@ -395,9 +401,33 @@ Describe 'installed plugin source' {
             git -C $upstream -c user.name=Fixture -c user.email=test@example.invalid commit -qm newer
             $LASTEXITCODE | Should -Be 0
             $newer = git -C $upstream rev-parse HEAD
-            New-Item -ItemType Directory -Path "$plugin/.claude-plugin", "$plugin/skills" -Force | Out-Null
-            @{ name = $name; version = '1.2.3' } | ConvertTo-Json |
-                Set-Content -LiteralPath "$plugin/.claude-plugin/plugin.json" -Encoding utf8NoBOM
+            New-Item -ItemType Directory -Path "$plugin/skills" -Force | Out-Null
+            $manifest = @{ name = $name; version = '1.2.3' } | ConvertTo-Json
+            if ($Source -notlike 'Agy*') {
+                New-Item -ItemType Directory -Path "$plugin/.claude-plugin" -Force | Out-Null
+                Set-Content -LiteralPath "$plugin/.claude-plugin/plugin.json" -Value $manifest -Encoding utf8NoBOM
+            }
+            if ($Source -like 'Qwen*') {
+                Set-Content -LiteralPath "$plugin/qwen-extension.json" -Value $manifest -Encoding utf8NoBOM
+                $qwen = @{ type = 'git'; source = $url; gitCommit = $pin }
+                if ($Source -eq 'QwenForeign') { $qwen.source = "$url.evil" }
+                if ($Source -eq 'QwenBranch') { $qwen.gitCommit = 'main' }
+                $record = $qwen | ConvertTo-Json -Compress
+                if ($Source -eq 'QwenDuplicate') {
+                    $record = '{"gitCommit":"' + $newer + '",' + $record.Substring(1)
+                }
+                Set-Content -LiteralPath "$plugin/.qwen-extension-install.json" -Value $record -Encoding utf8NoBOM
+            }
+            if ($Source -like 'Agy*' -or $Source -eq 'QwenMixed') {
+                Set-Content -LiteralPath "$plugin/plugin.json" -Value $manifest -Encoding utf8NoBOM
+                $runtime = @{ runtime = 'antigravity'; name = $name; version = '1.2.3'; repository = $url; git_commit = $pin }
+                if ($Source -eq 'AgyForeign') { $runtime.repository = $upstream }
+                if ($Source -eq 'AgyMissing') { $runtime.Remove('git_commit') }
+                if ($Source -eq 'AgyConflict') { $runtime.payload_sha = $newer }
+                if ($Source -eq 'AgyVersion') { $runtime.version = '1.2.4' }
+                if ($Source -eq 'QwenMixed') { $runtime.git_commit = $newer }
+                $runtime | ConvertTo-Json | Set-Content -LiteralPath "$plugin/runtime-package.json" -Encoding utf8NoBOM
+            }
             Copy-Item -LiteralPath $SkillRoot -Destination "$plugin/skills" -Recurse
             if ($Source -in 'Claude', 'OtherPath', 'OtherVersion', 'Branch', 'Ambiguous', 'Unavailable') {
                 $entries = @(@{ installPath = "$plugin-other"; version = '1.2.3'; gitCommitSha = $newer })
@@ -418,14 +448,15 @@ Describe 'installed plugin source' {
                 $options = @('-Template', $upstream)
             }
             $scripts = "$plugin/skills/ai-bootstrap-converge/scripts"
+            $mode = if ($Source -match '^(Qwen|Agy)') { 'Audit' } else { 'Plan' }
             if ($Runner -eq 'Shell') {
-                $output = & $sh (Convert-ToShPath $sh "$scripts/converge.sh") -Mode Plan -Target (Convert-ToShPath $sh $target) @options -Json 2>&1
+                $output = & $sh (Convert-ToShPath $sh "$scripts/converge.sh") -Mode $mode -Target (Convert-ToShPath $sh $target) @options -Json 2>&1
             } else {
-                $output = & pwsh -NoProfile -File "$scripts/converge.ps1" -Mode Plan -Target $target @options -Json 2>&1
+                $output = & pwsh -NoProfile -File "$scripts/converge.ps1" -Mode $mode -Target $target @options -Json 2>&1
             }
             $code = $LASTEXITCODE
             @(Get-ChildItem -LiteralPath $target -Force).Count | Should -Be 0
-            if ($Source -in 'OtherOrigin', 'OtherPath', 'OtherVersion', 'Branch', 'Ambiguous', 'Unavailable') {
+            if ($Source -notin 'Git', 'Claude', 'Environment', 'Explicit', 'Qwen', 'Agy') {
                 $code | Should -Not -Be 0
                 ($output -join ' ') | Should -Match 'AI_BOOTSTRAP_TEMPLATE'
             } else {

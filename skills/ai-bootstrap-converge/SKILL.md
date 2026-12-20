@@ -21,8 +21,9 @@ Set `$skillFile` (pwsh) or `$skill_file` (POSIX) to the absolute path of the **l
 Run only the adjacent bundled script. Stop if unavailable. Never search the working directory, target or template for another copy.
 Replace `Audit` with the selected mode. Override Git refs with `-SourceRef` or `--source-ref` only on request.
 
-Source priority: `$template`, then `AI_BOOTSTRAP_TEMPLATE`. If neither is set, the script fetches the installed commit
-from GitHub using the plugin's verified origin and HEAD or the matching Claude record (Python 3 on POSIX).
+Source priority: `$template`, then `AI_BOOTSTRAP_TEMPLATE`. Otherwise fetch the installed commit from GitHub.
+Use the loaded plugin's verified Git origin and HEAD, or its Claude, Qwen Code or Antigravity installation record
+(Python 3 on POSIX without Git metadata).
 Report the URL and SHA. Keep them fixed through Verify. If resolution fails, ask for a source and ref.
 Never substitute the cache or `main`.
 
