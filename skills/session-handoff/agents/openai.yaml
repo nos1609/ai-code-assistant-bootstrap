@@ -1,0 +1,4 @@
+interface:
+  display_name: "Передача сессии"
+  short_description: "Передача работы между чатами и клиентами"
+  default_prompt: "Используй $session-handoff. Подготовь передачу текущей работы без отправки и создания чата."

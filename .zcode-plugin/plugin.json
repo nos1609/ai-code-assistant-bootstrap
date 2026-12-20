@@ -1,5 +1,5 @@
 {
   "name": "ai-code-assistant-bootstrap-by-nos1609",
-  "version": "0.2.2",
-  "description": "Install, update, and verify assistant instructions in a Git repository while preserving project-specific rules."
+  "version": "0.3.0",
+  "description": "Install, update, and verify assistant instructions, preserve project rules, and hand off work between clients."
 }
